@@ -1,0 +1,6 @@
+[mcp_servers.fluxdag]
+command = "python3"
+args = ["-m", "fluxdag.mcp_server"]
+
+[mcp_servers.fluxdag.env]
+PYTHONPATH = "/home/krishna/Downloads/New folder/FluxDAG"
