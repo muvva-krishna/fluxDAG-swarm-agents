@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "fluxdag": {
+      "command": "python3",
+      "args": ["-m", "fluxdag.mcp_server"],
+      "env": {
+        "PYTHONPATH": "/home/krishna/Downloads/New folder/FluxDAG"
+      }
+    }
+  }
+}

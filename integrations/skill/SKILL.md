@@ -1,24 +1,18 @@
 ---
 name: fluxdag-swarm
-description: Orchestrate multi-agent tasks with FluxDAG's complexity-routed Dynamic DAG, CIB HandoffContracts, TDAG failure recovery, and lease-locked Versioned Blackboard.
+description: Coordinate Antigravity-swarm-grade multi-agent DAG workflows with git worktree isolation, shared @mention message board, TTL file leases, CIB handoffs, and TDAG failure recovery.
 ---
 
-# FluxDAG Swarm Orchestrator Skill
+# FluxDAG v2.0 Swarm Orchestrator Skill
 
-Use `fluxdag` MCP tools when a task requires multi-step coordination, parallel fan-out, verification with automatic failure recovery, or shared artifact management across agents.
+Use `fluxdag` MCP tools to coordinate parallel multi-agent engineering in **Antigravity**, **Claude Code**, **OpenAI Codex CLI**, or **Cursor**.
 
-## Available MCP Tools
+## Core Workflow
 
-1. **`fluxdag_decompose`**: Score goal difficulty ($d \in [0, 1]$) and inspect the initial `DynamicDAG` topology (`FAST_PATH`, `PIPELINE`, `PARALLEL_DAG`, or `HYBRID_DAG`) and model tiering (`argon` vs `hydrogen`) without executing it.
-2. **`fluxdag_plan_and_run`**: Plan and execute a goal end-to-end on the `FluxScheduler`. Supports `simulate_failure=true` to test TDAG `split_node` (`Diagnose -> Patch -> Retest`) recovery. Returns execution status, DAG summary, token savings vs flat group-chat, and final synthesis.
-3. **`fluxdag_acquire_lease`**: Acquire or release a write lease on a `VersionedBlackboard` artifact key (`action="acquire" | "release"`) to prevent parallel write races.
-4. **`fluxdag_blackboard_commit`**: Commit a new versioned artifact to the `VersionedBlackboard` (enforces lease ownership).
-5. **`fluxdag_blackboard_read`**: Read the latest or specific version of an artifact from the `VersionedBlackboard`, or list all artifacts.
-6. **`fluxdag_board_status`**: Inspect the live state of the DAG nodes, edges, `HandoffContract`s, blackboard artifacts, active leases, and recent events.
-
-## Recommended Workflow
-
-1. Call `fluxdag_decompose` on complex goals to preview the routed topology and difficulty score.
-2. For parallel or multi-stage work, call `fluxdag_plan_and_run` to execute the DAG with CIB-compressed `HandoffContract` edges ($\le 300$ tokens).
-3. When coordinating external edits alongside the swarm, use `fluxdag_acquire_lease` before writing shared artifacts with `fluxdag_blackboard_commit`.
-4. Launch the Live Swarm Board UI anytime via `fluxdag serve --port 8765` to visually inspect nodes, edges, contracts, leases, and token savings.
+1. **Create Swarm (`fluxdag_create_swarm`)** — Submit either a high-level `goal` (auto-routed to `FAST_PATH` / `PIPELINE` / `PARALLEL_DAG` / `HYBRID_DAG`) or explicit custom `nodes` and `edges`.
+2. **Dynamic Sharding (`fluxdag_shard_task`)** — Fan out homogeneous tasks (`<base>-1..k`) with `workspace_mode="worktree"` so parallel authors never overwrite each other.
+3. **Dispatch Frontier (`fluxdag_next_ready`)** — Pull ready nodes with compact CIB predecessor contracts (≤300 tokens each) and `@mention` messages.
+4. **Worker Lifecycle (`fluxdag_start_node` → `fluxdag_complete_node` / `fluxdag_fail_node`)** — Start acquires TTL artifact/file leases and creates the git worktree; complete commits the artifact, emits CIB handoffs, and optionally lands the branch; fail triggers TDAG `Diagnose → Patch → Retest` recovery.
+5. **Coordinate (`fluxdag_board_post` / `fluxdag_board_read`)** — Share briefs, decisions, questions, and blockers with `@mentions`.
+6. **Worktrees & Controls (`fluxdag_worktree`, `fluxdag_worker_control`, `fluxdag_lease`, `fluxdag_blackboard`)** — Diff/land/clean isolated branches (fail-closed on merge conflicts), switch models on waiting workers, or kill stuck workers.
+7. **Live Mission Control** — Run `fluxdag serve --port 8765` for the real-time SSE dashboard + Streamable HTTP `/mcp` endpoint.

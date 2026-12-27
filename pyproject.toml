@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fluxdag"
-version = "0.1.0"
-description = "Dynamic DAG Swarm Coordinator with Complexity Routing, CIB HandoffContracts, TDAG Recovery, and Versioned Blackboard"
+version = "2.0.0"
+description = "Antigravity-Swarm-Grade Universal Dynamic DAG Swarm Engine & MCP Control Plane"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = []
@@ -19,6 +19,9 @@ fluxdag = "fluxdag.cli:main"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["fluxdag*"]
+
+[tool.setuptools.package-data]
+fluxdag = ["board_ui.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,151 +1,225 @@
-# FluxDAG — Dynamic DAG Multi-Agent Swarm Orchestrator & Control Plane
+# FluxDAG v2.0 — Universal Dynamic DAG Swarm Engine & MCP Control Plane
 
-**`FluxDAG`** is a zero-dependency Python 3.10+ **Dynamic DAG Multi-Agent Orchestration Control Plane**, **MCP Server** (for **Antigravity**, **OpenAI Codex CLI**, **Claude Code**, and **Cursor**), and **Interactive SVG Mission Control Dashboard**.
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Zero Dependencies](https://img.shields.io/badge/dependencies-0%20runtime%20(stdlib)-34d399)](pyproject.toml)
+[![MCP 2025-03-26](https://img.shields.io/badge/MCP-2025--03--26%20%7C%20stdio%20%2B%20HTTP-38bdf8)](fluxdag/mcp_server.py)
+[![Tests](https://img.shields.io/badge/pytest-21%20passed-22c55e)](tests/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-slate)](LICENSE)
 
-Instead of running multi-agent swarms inside $O(N^2)$ group-chat broadcast loops that suffer from quadratic token bloat and static-plan collapse, `FluxDAG` coordinates agents over a **self-rewriting Directed Acyclic Graph (DAG)** with **Difficulty-Aware Topology Routing (`DAAO` / `AdaptOrch`)**, **Conditional Information Bottleneck (`CIB`) Handoff Contracts**, **Runtime Failure Recovery (`TDAG`)**, **Consensus Early-Stopping (`DyLAN`)**, and a **Lease-Locked `VersionedBlackboard` (`Terrarium`)** bridged to **`MemLoom`** virtual context paging.
+**FluxDAG v2.0** is a **zero-runtime-dependency** (Python 3.10+ stdlib only) **Antigravity-Swarm-grade multi-agent DAG coordinator** and **real-time visual Mission Control plane**. It plugs into **Antigravity**, **OpenAI Codex CLI**, **Claude Code**, and **Cursor** over **stdio MCP** or **Streamable HTTP `/mcp`**.
 
-![FluxDAG Live Mission Control Dashboard](docs/assets/fluxdag_mission_control.png)
-
----
-
-## Key Capabilities & Why It Matters
-
-1. **Difficulty-Aware Topology & Model Routing (`DAAO` + `AdaptOrch`, $O(|V|+|E|)$):**
-   - Scores incoming query complexity $d \in [0, 1]$ before spawning agents:
-     - **$d < 0.30$ (`FAST_PATH`):** Routes directly to a single fast worker node (`Hydrogen`), eliminating multi-agent overhead (**96.8% token reduction**).
-     - **$0.30 \le d < 0.70$ (`PIPELINE`):** Builds a 3-stage `Plan -> Execute -> Verify` pipeline.
-     - **$d \ge 0.70$ (`HYBRID_DAG`):** Extracts distinct clauses into parallel worker branches (`exec_core`, `exec_edge`, `exec_spec`) coordinated by a reasoning planner/synthesizer (`Argon`) and gated by verification (`Hydrogen`).
-2. **Conditional Information Bottleneck (`CIB`) Handoff Contracts (`GoAgent` / `MacNet`):**
-   - Agents never pass raw chat transcripts across DAG edges. Every directed edge $(u \rightarrow v)$ enforces a typed `HandoffContract` auto-capped at **$\le 300$ tokens ($1,200$ chars)** carrying only `summary`, `status`, `artifact_ids`, and `confidence`.
-3. **Lease-Locked `VersionedBlackboard` with Cross-Process Sync (`Terrarium`):**
-   - Parallel workers acquire exclusive **write leases** (`acquire_lease(key, node_id)`) before modifying shared artifacts, committing SHA-256 checksummed versions (`v1`, `v2`, ...) with nanosecond (`st_mtime_ns`) cross-process state hydration and a live `READ / LOCK / COMMIT / UNLOCK` audit stream.
-4. **Runtime DAG Rewriting (`TDAG`) & Consensus Early-Stopping (`DyLAN`):**
-   - **`split_node` Recovery:** When a `VERIFY` node fails, `FluxDAG` dynamically splices a `Diagnose -> Patch -> Retest` recovery subgraph into the live DAG and rewires downstream dependents automatically.
-   - **`short_circuit` Pruning:** Tracks per-node `AgentContributionTracker` importance scores and prunes redundant sibling branches as soon as consensus thresholds are met.
-5. **Native Host-Agent Integration (Antigravity & OpenAI Codex CLI via MCP):**
-   - Works without separate external API keys by acting as the **MCP Control Plane & Shared Blackboard** for host IDE/CLI agents (`fluxdag_decompose`, `fluxdag_start_node`, `fluxdag_complete_node`, `fluxdag_fail_node`, `fluxdag_blackboard_read`, `fluxdag_blackboard_commit`, `fluxdag_acquire_lease`, `fluxdag_board_status`).
-
-![FluxDAG TDAG Runtime Failure Recovery](docs/assets/fluxdag_tdag_recovery.png)
+Instead of letting multi-agent loops collapse into $O(N^2)$ group-chat broadcast transcripts and static pipelines, FluxDAG coordinates agents across a **self-rewriting Directed Acyclic Graph (DAG)** with **isolated `git worktree` branches**, **TTL + file-glob leases**, **$\le 300$-token CIB handoff contracts**, **shared `@mention` messaging**, and **retry-budgeted `Diagnose → Patch → Retest` failure recovery**.
 
 ---
 
-## System Architecture
+## Live Mission Control Screenshot
+
+![FluxDAG v2.0 Live Mission Control showing an 8-layer multi-team Codex swarm coordinating miniq with arched skip-edges and CIB Inspector Drawer](docs/assets/fluxdag_v2_mission_control.jpg)
+
+*A real 8-layer multi-team Codex swarm (`miniq` fault-tolerant distributed task queue: `proto_v1` → 3 reviewers → `proto_v2` → `store` → `broker` → `worker` → `cli` → `chaos`) running live via Streamable HTTP MCP. **Solid green arrows** show delivered CIB handoffs with midpoint token pills (`32t`, `42t`, `39t`, `37t`), arched skip-edges keep intermediate cards clear, dashed amber arcs trace `@mention` board coordination, and the **Slide-Over Inspector Drawer** displays exactly what `cli` received from previous agents, its confidence bar, files changed (`client.py`), and what it passed to `chaos`.*
+
+---
+
+## Why FluxDAG v2.0?
+
+| Problem in Typical Multi-Agent Loops | How FluxDAG v2.0 Solves It |
+| :--- | :--- |
+| **$O(N^2)$ Token Bloat** from replaying full transcripts | **CIB Handoff Contracts** cap every edge handoff at $\le 300$ tokens (`1,200` chars) with structured `summary`, `files_changed`, and `artifact_ids`. |
+| **Parallel Agents Overwriting Each Other** | **Real `git worktree` Isolation** (`workspace_mode="worktree"`) gives every parallel worker its own branch and **fails closed** (`git merge --abort`) on conflicts. |
+| **Silent Races on Shared Files** | **TTL + `file:` Glob Leases** (e.g., `file:src/api/*` blocks `file:src/api/auth.py`) enforced atomically inside **SQLite WAL**. |
+| **Static Pipelines Breaking on First Test Failure** | **TDAG `split_node` Recovery** dynamically rewrites any failed node into `Diagnose → Patch → Retest` within its retry budget. |
+| **Blind Black-Box Execution** | **Live SSE Mission Control UI** shows exactly what each agent is working on right now (`current_activity`), solid vs animated dashed flow arrows, clickable edges, and a step-by-step **Flow** trace rail. |
+| **Locked to One Coding App** | **Dual-Transport MCP Server** (stdio + Streamable HTTP `/mcp`) with a universal installer for Antigravity, Codex CLI, Claude Code, and Cursor. |
+
+---
+
+## Core Features
+
+- **Dynamic DAG & Sharding (`fluxdag/graph.py`):** Cycle-checked mutable DAG with topological layers, dynamic parallel sharding (`<base>-1..k` wired to upstream deps and optional downstream barriers), consensus short-circuit pruning, and retry-budgeted `split_node` recovery on **any** operator.
+- **Complexity-Aware 4-Topology Router (`fluxdag/router.py`):** Routes goals to `FAST_PATH`, `PIPELINE`, `PARALLEL_DAG`, or `HYBRID_DAG` using provider-agnostic tiers (`fast` | `balanced` | `reasoning`), plus `build_custom_dag()` for arbitrary host-defined DAGs.
+- **SQLite WAL Multi-Process Store (`fluxdag/store.py`):** Concurrent-safe persistence across `runs`, `artifacts`, `leases`, `messages`, `workers`, and `events` (with safe schema migrations and **JSONL trace export** via `export_trace_jsonl`).
+- **Shared `@mention` Message Board:** Public coordination stream (`brief`, `update`, `handoff`, `question`, `blocker`, `decision`, `system`) with automatic `@mention` extraction and unread polling.
+- **Worker Roster & Lifecycle:** Tracks `waiting`, `working`, `done`, `failed`, `stopped`, and `killed` workers with live `current_activity` heartbeats, `switch_model`, and `kill_worker`.
+- **Real `git worktree` Manager (`fluxdag/worktree.py`):** Creates isolated worktrees under `.fluxdag/worktrees/` (auto-excluded via `.git/info/exclude`), diffs, commits (with fallback local git identity), lands cleanly with `git merge --no-ff`, and **aborts cleanly** on merge conflicts.
+- **Pluggable Real Worker Adapters (`fluxdag/adapters.py`):**
+  - `codex` — OpenAI Codex CLI (`codex exec -s workspace-write --skip-git-repo-check --json -C <ws> -`), streaming live JSONL tool/edit activity and real token counts with auto `CODEX_HOME` detection.
+  - `codex_resume` — Resumes the user's latest authenticated Codex session (`codex exec resume --last --skip-git-repo-check --json -`).
+  - `claude` — Anthropic Claude Code CLI (`claude -p --output-format json --permission-mode acceptEdits`).
+  - `openai` — Stdlib OpenAI-compatible HTTP adapter (OpenAI, Gemini, Ollama, vLLM, OpenRouter).
+  - `shell` — Real subprocess execution (ideal for `VERIFY` nodes running `unittest`/`pytest`/`ruff`).
+  - `mock` — Deterministic offline adapter (clearly tagged `simulated=True`) for fast unit tests and animated UI demos.
+- **Live SSE Mission Control UI (`fluxdag/board_ui.html` + `fluxdag/live_board.py`):**
+  - Dynamic non-overlapping `viewBox` layout with smooth pan/zoom and arched skip-edges.
+  - Distinct arrow semantics: **solid green** (coordinated/delivered), **animated dashed cyan + moving light packet** (coordinating now), **dotted slate** (queued), **animated dashed violet** (TDAG recovery), **dashed amber arcs** (`@mention` board links).
+  - Hover tooltips & clickable arrows opening the **Flow Handoff Inspector Drawer**.
+  - 4 right-rail tabs: **`Flow`** (step-by-step trace), **`Agents`** (working/queued/finished + `Land`/`Kill`), **`Board`** (live `@mention` chat), **`Files`** (TTL leases + collapsible SHA-256 artifacts).
+  - One-click **`↻ Refresh`**, **`Reset`**, **`Connect App`** (live port-aware config generator), and **`+ New Swarm`** (3 animated presets + custom goal + Workspace Directory input).
+- **Dual-Transport MCP Server (`fluxdag/mcp_server.py`):** Speaks both **stdio** (NDJSON + Content-Length) and **Streamable HTTP `POST /mcp`** (`2025-03-26` and `2024-11-05`), exposing **14 tools**, **3 resources**, and **2 prompts**.
+
+---
+
+## How to Activate & Connect
+
+### 1. Start the Mission Control + Streamable HTTP MCP Server
+```bash
+git clone https://github.com/muvva-krishna/fluxDAG-swarm-agents.git
+cd fluxDAG-swarm-agents
+
+# Start live UI + HTTP MCP server (zero pip installs needed)
+PYTHONPATH=. python3 -m fluxdag.cli serve --host 127.0.0.1 --port 5898 --db ".fluxdag/fluxdag.db"
+```
+- **Mission Control UI:** `http://127.0.0.1:5898`
+- **Streamable HTTP MCP endpoint:** `http://127.0.0.1:5898/mcp`
+
+*(Optional global CLI install so you can run `fluxdag serve --port 5898` from any folder:)*
+```bash
+uv tool install --editable .
+```
+
+### 2. Connect Your AI Coding App
+
+While the server is running, connect any client to `http://127.0.0.1:5898/mcp` (or use `fluxdag install <target> --http http://127.0.0.1:5898/mcp --apply` to merge config files automatically):
+
+- **OpenAI Codex CLI** (`~/.codex/config.toml`):
+  ```bash
+  codex mcp add fluxdag --url http://127.0.0.1:5898/mcp
+  # Optional: drop FluxDAG coordination instructions into your repo
+  cp integrations/AGENTS_SNIPPET.md /path/to/your-repo/AGENTS.md
+  ```
+- **Antigravity** (**Additional Options (`...`) → MCP Servers → Raw Config**, edits `~/.gemini/config/mcp_config.json`):
+  ```json
+  {
+    "mcpServers": {
+      "fluxdag": { "url": "http://127.0.0.1:5898/mcp" }
+    }
+  }
+  ```
+- **Claude Code:**
+  ```bash
+  claude mcp add --transport http fluxdag http://127.0.0.1:5898/mcp
+  ```
+- **Cursor** (`.cursor/mcp.json`):
+  ```json
+  {
+    "mcpServers": {
+      "fluxdag": { "url": "http://127.0.0.1:5898/mcp" }
+    }
+  }
+  ```
+
+*(Prefer zero-server **stdio** mode? Run `fluxdag install <antigravity|claude|codex|cursor>` without `--http` to print the stdio config.)*
+
+### 3. Two Ways to Run a Swarm
+- **Host-Driven MCP Swarm Mode (Recommended):** Open Codex, Antigravity, Claude Code, or Cursor and ask it to coordinate a task with the `fluxdag` MCP server (e.g., *"Use the `fluxdag` MCP server to design, shard into isolated worktrees, verify, and recover on failure"*). Mission Control automatically locks onto the new run and animates every agent and arrow live.
+- **Autonomous Mode (from UI or CLI):** Click **`+ New Swarm`** in the UI (set **Adapter** + **Workspace Directory**), or run:
+  ```bash
+  python3 -m fluxdag.cli run "Build and verify a thread-safe LRU cache" --adapter codex --worktree --workspace /path/to/repo
+  ```
+
+---
+
+## How It Was Built (Architecture)
+
+```mermaid
+flowchart LR
+    HOST["Antigravity / Codex CLI / Claude Code / Cursor"] -->|"stdio MCP or HTTP /mcp"| MCP["Dual-Transport MCP Server\n(14 tools · 3 resources · 2 prompts)"]
+    UI["Mission Control UI\n(fluxdag/board_ui.html)"] <-->|"SSE /api/events + REST"| HTTP["live_board.py\n(ThreadingHTTPServer)"]
+    MCP --> ENG["SwarmEngine\n(fluxdag/engine.py)"]
+    HTTP --> ENG
+    ENG --> DB["SQLite WAL Store\n(runs · DAG · board · leases · artifacts · workers · events)"]
+    ENG --> WT["WorktreeManager\n(git worktree · diff · fail-closed merge)"]
+    ENG --> AD["Worker Adapters\ncodex · codex_resume · claude · openai · shell · mock"]
+```
+
+### Codebase Map
+
+| File | Responsibility |
+| :--- | :--- |
+| [`fluxdag/models.py`](fluxdag/models.py) | Typed dataclasses & enums (`DAGNode`, `DAGEdge`, `HandoffContract`, `BoardMessage`, `WorkerRecord`, `LeaseRecord`, `SwarmRun`) |
+| [`fluxdag/graph.py`](fluxdag/graph.py) | `DynamicDAG`: cycle detection, topological layers, `shard_node`, retry-budgeted `split_node`, pruning & short-circuiting |
+| [`fluxdag/router.py`](fluxdag/router.py) | `ComplexityRouter`: 4 reachable topologies (`FAST_PATH`, `PIPELINE`, `PARALLEL_DAG`, `HYBRID_DAG`) + `build_custom_dag` |
+| [`fluxdag/store.py`](fluxdag/store.py) | `SwarmStore`: multi-process SQLite WAL persistence, auto-migrations, `@mention` board, TTL/glob leases, JSONL trace export |
+| [`fluxdag/blackboard.py`](fluxdag/blackboard.py) | Shared `keys_conflict()` glob/path collision matcher, `LeaseError`, and in-memory `VersionedBlackboard` |
+| [`fluxdag/worktree.py`](fluxdag/worktree.py) | `WorktreeManager`: real `git worktree` create/diff/commit, fail-closed merge conflict abort, cleanup |
+| [`fluxdag/adapters.py`](fluxdag/adapters.py) | `ShellAdapter`, `CodexCLIAdapter` (JSONL live stream + `codex_resume` + `CODEX_HOME` auto-detect), `ClaudeCLIAdapter`, `OpenAICompatAdapter`, `MockAdapter` |
+| [`fluxdag/engine.py`](fluxdag/engine.py) | `SwarmEngine`: unified host-swarm & autonomous coordinator, SSE event pub/sub, `reset_all`, activity heartbeats |
+| [`fluxdag/mcp_server.py`](fluxdag/mcp_server.py) | Stdio & Streamable HTTP JSON-RPC 2.0 MCP server (14 tools, 3 resources, 2 prompts) |
+| [`fluxdag/live_board.py`](fluxdag/live_board.py) | Stdlib HTTP server serving UI (live reload), REST APIs, SSE `/api/events`, and `/mcp` |
+| [`fluxdag/board_ui.html`](fluxdag/board_ui.html) | Self-contained dark-mode Mission Control UI with dynamic SVG layout, animated Bezier flows, Flow rail & drawers |
+| [`fluxdag/installer.py`](fluxdag/installer.py) | Config generator & safe JSON/TOML merger for Antigravity, Claude Code, Codex CLI, and Cursor |
+| [`fluxdag/benchmark.py`](fluxdag/benchmark.py) | Reproducible local temp-git-repo benchmark harness with real worktrees & `ShellAdapter` tests |
+| [`fluxdag/cli.py`](fluxdag/cli.py) | Unified CLI: `init`, `serve`, `mcp`, `run`, `status`, `install`, `benchmark`, `demo` |
+
+### MCP Tools Reference (14 Tools)
+
+| Tool | Purpose |
+| :--- | :--- |
+| `fluxdag_create_swarm` | Create an auto-routed or custom DAG swarm run |
+| `fluxdag_shard_task` | Dynamically fan out `<base>-1..k` parallel shard nodes |
+| `fluxdag_next_ready` | Fetch ready nodes with CIB predecessor contracts & `@mentions` |
+| `fluxdag_start_node` | Acquire TTL/glob leases, create git worktree, set initial `activity` |
+| `fluxdag_complete_node` | Commit artifact, emit CIB contracts, optionally land worktree & prune consensus siblings |
+| `fluxdag_fail_node` | Mark failed and trigger TDAG `split_node` (`Diagnose → Patch → Retest`) |
+| `fluxdag_board_post` / `fluxdag_board_read` | Post & poll shared `@mention` Message Board entries |
+| `fluxdag_blackboard` | Commit, read, or list versioned SHA-256 artifacts |
+| `fluxdag_lease` | Acquire, release, or list TTL-bound exact & `file:` glob leases |
+| `fluxdag_worktree` | `diff`, fail-closed `land`, or `cleanup` an isolated git worktree |
+| `fluxdag_worker_control` | `switch_model`, live activity `heartbeat`, or `kill` a worker |
+| `fluxdag_run_autonomous` | Run a DAG end-to-end via `mock`, `shell`, `codex`, `claude`, or `openai` |
+| `fluxdag_swarm_status` | Full live snapshot of DAG, workers, worktrees, board, leases, metrics & events |
+
+**MCP Resources:** `fluxdag://swarm/current` · `fluxdag://board/messages` · `fluxdag://blackboard/artifacts`  
+**MCP Prompts:** `swarm-coordinator` · `swarm-worker`
+
+### Research Foundations
+
+Detailed notes live in [`docs/RESEARCH_AND_ARCHITECTURE_MAPPING.md`](docs/RESEARCH_AND_ARCHITECTURE_MAPPING.md) and [`docs/papers/`](docs/papers/):
+
+- **`TDAG`** (`arXiv:2402.10178`) — Dynamic task decomposition & `split_node` failure recovery
+- **`GPTSwarm`** (`arXiv:2402.16823`) & **`AFlow`** (`arXiv:2410.10762`) — Typed computational agentic DAGs & branch pruning
+- **`DyLAN`** (`arXiv:2310.02170`) & **`MacNet`** (`arXiv:2406.07155`) — Contribution scoring, consensus early-stopping & frontier execution
+- **`DAAO`** & **`AdaptOrch`** — Difficulty-aware topology routing & model tiering
+- **`GoAgent`** (CIB) & **`Terrarium`** — $\le 300$-token information-bottleneck handoffs & lease-locked shared blackboard
+
+---
+
+## Reproducible Benchmark Results
+
+Run locally with zero API keys:
+
+```bash
+python3 -m fluxdag.cli benchmark
+```
 
 ```text
-Incoming Goal / Host Agent Prompt (Antigravity / Codex / CLI)
-       │
-       ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│ Stage 0: ComplexityRouter (DAAO + AdaptOrch, O(|V|+|E|))                │
-│  - Scores structural difficulty d ∈ [0, 1] & extracts distinct subtasks │
-│  - d < 0.30        → 1-Node Fast Path (Hydrogen)                        │
-│  - 0.30 ≤ d < 0.70 → 3-Node Pipeline (Plan → Execute → Verify)          │
-│  - d ≥ 0.70        → Hybrid Parallel Fan-Out + Verify + Synthesize DAG  │
-└──────────────────────────────────┬──────────────────────────────────────┘
-                                   │
-                                   ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│ Stage 1: FluxScheduler & TDAG Rewriter (Async Topological Frontier)     │
-│  - Async frontier execution (MacNet) + Argon/Hydrogen model tiering     │
-│  - Typed Operators (AFlow): PLAN, EXECUTE, VERIFY, DIAGNOSE, PATCH,     │
-│    SYNTHESIZE                                                           │
-│  - Runtime Graph Mutations:                                             │
-│      * split_node (on VERIFY fail → Diagnose → Patch → Retest)          │
-│      * prune_branch (cancel unreachable downstream nodes)               │
-│      * short_circuit (early-stop when DyLAN consensus gate is met)      │
-└──────────┬───────────────────────────────────────────┬──────────────────┘
-           │ CIB HandoffContract (≤300 tokens)         │ Read/Write Leases
-           ▼                                           ▼
-┌─────────────────────────────────┐     ┌─────────────────────────────────┐
-│ Stage 2: Scoped Swarm Workers   │────▶│ Stage 3: VersionedBlackboard    │
-│  - Sees ONLY: Subtask Goal +    │     │  (Terrarium) + MemLoomBridge    │
-│    Predecessor HandoffContracts │     │  - Lease-locked artifact store  │
-│    + Active MemLoom ContextPage │     │  - Live READ/LOCK/COMMIT stream │
-└─────────────────────────────────┘     └─────────────────────────────────┘
++-------------------------------+----------------+--------+-------+--------+-----+---------+----------+---------+----------+
+| Scenario                      | Architecture   | Pass   | Nodes | Splits | WT  | CIB(B)  | Bcast(B) | Saved   | Time(ms) |
++-------------------------------+----------------+--------+-------+--------+-----+---------+----------+---------+----------+
+| 1. Parallel Worktrees + Test  | FluxDAG v2.0   |  YES   |     4 |      0 |   2 |     260 |     4811 |   94.6% |    121.2 |
+| 2. Real Test Fail + Recovery  | Static DAG     |   NO   |     1 |      0 |   0 |       0 |        0 |    0.0% |    129.6 |
+| 2. Real Test Fail + Recovery  | FluxDAG v2.0   |  YES   |     5 |      1 |   0 |     235 |     2378 |   90.1% |    129.6 |
+| 3. Simple Query Fast-Path     | FluxDAG v2.0   |  YES   |     1 |      0 |   0 |       0 |        0 |    0.0% |      4.4 |
++-------------------------------+----------------+--------+-------+--------+-----+---------+----------+---------+----------+
 ```
 
----
-
-## Benchmark Results (`python3 -m fluxdag.cli benchmark`)
-
-| Scenario | Architecture | Tokens Used | Token Savings | Recovered from Failure | Nodes Executed | Runtime Splits | Latency (ms) |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Simple Query (`d = 0.22`)** | Flat Group-Chat | 3,420 | 0.0% | YES | 5 | 0 | 11.52 |
-| **Simple Query (`d = 0.22`)** | Static DAG | 1,300 | 62.0% | YES | 5 | 0 | 8.14 |
-| **Simple Query (`d = 0.22`)** | **`FluxDAG` (`FAST_PATH`)** | **110** | **96.8%** | **YES** | **1** | **0** | **5.95** |
-| **Complex Goal + Injected Failure (`d = 0.72`)** | Flat Group-Chat | 15,820 | 0.0% | NO | 6 | 0 | 54.69 |
-| **Complex Goal + Injected Failure (`d = 0.72`)** | Static DAG | 1,860 | 88.2% | NO | 6 | 0 | 40.52 |
-| **Complex Goal + Injected Failure (`d = 0.72`)** | **`FluxDAG` (`TDAG` Split)** | **645** | **95.9%** | **YES** | **6** | **1** | **32.93** |
+**Method & Scope Limits:** Scenarios 1–2 execute **real** `git worktree` isolation, commits, merges, and `ShellAdapter` Python test subprocesses inside temporary git repositories using deterministic edit handlers (zero API key required). `CIB(B)` vs `Bcast(B)` measures actual serialized handoff payload bytes exchanged on those runs rather than synthetic formulas. For live LLM agent quality evaluations, pass `--adapter codex|claude|openai` (or configure `FLUXDAG_BASE_URL`, `FLUXDAG_API_KEY`, and `FLUXDAG_MODEL` for `openai`).
 
 ---
 
-## Research Foundations
-
-| Mechanism | Source Paper | Implementation in `FluxDAG` |
-| :--- | :--- | :--- |
-| **Dynamic Task Decomposition & Recovery** | `TDAG` (`arXiv:2402.10178`) | `DynamicDAG.split_node()` rewrites failed `VERIFY` nodes into `Diagnose → Patch → Retest` subgraphs at runtime |
-| **Computational DAGs & Branch Pruning** | `GPTSwarm` (`arXiv:2402.16823`) | `DynamicDAG`, `DAGNode`, `DAGEdge`, `prune_branch()` |
-| **Typed Agentic Operators** | `AFlow` (`arXiv:2410.10762`) | `OperatorType` (`PLAN`, `EXECUTE`, `VERIFY`, `DIAGNOSE`, `PATCH`, `SYNTHESIZE`) |
-| **Contribution Scoring & Early Stopping** | `DyLAN` (`arXiv:2310.02170`) | `AgentContributionTracker` + `DynamicDAG.short_circuit()` |
-| **Topological Frontier Execution** | `MacNet` (`arXiv:2406.07155`) | `FluxScheduler` async frontier execution avoiding $O(N^2)$ broadcast explosion |
-| **Difficulty Estimation & Model Tiering** | `DAAO` (`arXiv 2025`) | `ComplexityRouter.score_difficulty()` dispatching `argon` (planner/synthesizer) vs `hydrogen` (worker) tiers |
-| **Linear-Time Topology Routing** | `AdaptOrch` (`arXiv 2026`) | `ComplexityRouter.route()` (`FAST_PATH`, `PIPELINE`, `PARALLEL_DAG`, `HYBRID_DAG`) |
-| **Conditional Information Bottleneck Edges** | `GoAgent` (`arXiv 2026`) | `HandoffContract` auto-capped at $\le 300$ tokens ($1,200$ chars) |
-| **Lease-Locked Shared Blackboard** | `Terrarium` (`arXiv 2025`) | `VersionedBlackboard` with `acquire_lease()`, `release_lease()`, `commit_artifact()`, and access telemetry |
-
-*(Full paper syntheses and architecture mappings are in [`docs/RESEARCH_AND_ARCHITECTURE_MAPPING.md`](docs/RESEARCH_AND_ARCHITECTURE_MAPPING.md) and [`docs/papers/`](docs/papers/).)*
-
----
-
-## Quick Start
+## Development & Verification
 
 ```bash
-git clone git@github.com:muvva-krishna/fluxDAG-swarm-agents.git
-cd fluxDAG-swarm-agents
-pip install -e .
+# Run full test suite (21 tests: DAG/router, SQLite/leases, git worktrees, adapters, MCP/SSE/HTTP)
+uv run --with pytest pytest -v
+
+# Run reproducible local git-worktree + ShellAdapter benchmark
+python3 -m fluxdag.cli benchmark
+
+# Print client configs
+python3 -m fluxdag.cli install antigravity
+python3 -m fluxdag.cli install codex --http http://127.0.0.1:5898/mcp
 ```
 
-### CLI Usage
+## License
 
-```bash
-# 1. Run 3-scenario interactive demo (Fast-Path, Hybrid DAG + TDAG failure split, DyLAN early-stop)
-PYTHONPATH=. python3 -m fluxdag.cli demo
-
-# 2. Run the architecture comparison benchmark
-PYTHONPATH=. python3 -m fluxdag.cli benchmark
-
-# 3. Launch the Live Swarm Board Mission Control UI (http://127.0.0.1:8765)
-PYTHONPATH=. python3 -m fluxdag.cli serve --host 127.0.0.1 --port 8765
-
-# 4. Run the stdio JSON-RPC 2.0 MCP Server (for Antigravity / Codex / Claude Code)
-PYTHONPATH=. python3 -m fluxdag.cli mcp
-
-# 5. Print ready-to-paste MCP configs
-PYTHONPATH=. python3 -m fluxdag.cli print-config antigravity
-PYTHONPATH=. python3 -m fluxdag.cli print-config codex
-```
-
----
-
-## MCP Tools for Antigravity & OpenAI Codex CLI
-
-`python3 -m fluxdag.mcp_server` exposes **9 stdio JSON-RPC 2.0 tools** backed by shared nanosecond-synced persistence (`~/.fluxdag/state.json`) so every host-agent action streams live to `http://127.0.0.1:8765`:
-
-- `fluxdag_decompose(goal)` — Scores complexity, splits the goal into distinct subtasks, assigns `argon`/`hydrogen` agent roles + lease keys, and publishes the initial DAG to the Live Board.
-- `fluxdag_start_node(node_id, agent_name, acquire_lease=True)` — Marks a node `RUNNING` and acquires its exclusive `VersionedBlackboard` write lease.
-- `fluxdag_complete_node(node_id, summary, artifact_content, confidence)` — Commits a versioned artifact, releases the write lease, emits `HandoffContract`s on outgoing edges, and returns newly unblocked `ready_nodes`.
-- `fluxdag_fail_node(node_id, error)` — Marks a node `FAILED` and triggers `TDAG` `split_node` (`Diagnose -> Patch -> Retest`) recovery.
-- `fluxdag_blackboard_read(key, version, node_id)` — Reads versioned artifacts and logs live `READ` access telemetry.
-- `fluxdag_blackboard_commit(key, node_id, content)` — Commits a new artifact version (enforcing active write leases).
-- `fluxdag_acquire_lease(key, node_id, action="acquire"|"release")` — Acquires or releases a Blackboard write lease.
-- `fluxdag_board_status()` — Returns the complete live DAG, routing, Blackboard, leases, and metrics snapshot.
-- `fluxdag_plan_and_run(goal, simulate_failure=False)` — Runs an end-to-end orchestration pass.
-
----
-
-## Testing
-
-```bash
-pytest -v
-```
-*(18/18 unit, persistence, MCP JSON-RPC, and complex E2E tests passing.)*
+MIT

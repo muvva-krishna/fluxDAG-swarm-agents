@@ -1,4 +1,4 @@
-"""Unified CLI for FluxDAG (`fluxdag` entrypoint)."""
+"""Unified CLI for FluxDAG v2.0 (`fluxdag` entrypoint)."""
 
 from __future__ import annotations
 
@@ -8,119 +8,145 @@ from pathlib import Path
 from typing import Sequence
 
 from fluxdag.benchmark import print_benchmark
+from fluxdag.engine import SwarmEngine
+from fluxdag.installer import install_target
 from fluxdag.live_board import serve_live_board
 from fluxdag.mcp_server import run_stdio_server
-from fluxdag.scheduler import FluxScheduler
 
 
-def _repo_root() -> str:
-    return str(Path(__file__).resolve().parent.parent)
-
-
-def _cmd_demo() -> int:
-    scheduler = FluxScheduler()
-
-    print("=== FluxDAG Demo 1: Simple Fast-Path (DAAO d < 0.3) ===")
-    simple_res = scheduler.run_sync("What is the HTTP status code for Not Found?")
-    print(
-        f"Topology: {simple_res.routing.topology.value} | "
-        f"Difficulty: {simple_res.routing.difficulty:.2f} | "
-        f"Nodes: {simple_res.nodes_executed} | "
-        f"Tokens: {simple_res.tokens_used} (vs {simple_res.group_chat_baseline_tokens} group-chat, "
-        f"{simple_res.token_savings_pct:.1f}% saved)"
-    )
-    print(f"Output: {simple_res.final_output}\n")
-
-    print("=== FluxDAG Demo 2: Complex Hybrid DAG + Injected Failure Recovery (TDAG split_node) ===")
-    complex_res = scheduler.run_sync(
-        "Design, implement, benchmark, and verify a lease-locked distributed cache with fault recovery",
-        simulate_failure=True,
-    )
-    print(
-        f"Topology: {complex_res.routing.topology.value} | "
-        f"Difficulty: {complex_res.routing.difficulty:.2f} | "
-        f"Status: {complex_res.status} | "
-        f"Splits: {complex_res.splits_triggered} | "
-        f"Pruned: {complex_res.nodes_pruned} | "
-        f"Tokens: {complex_res.tokens_used} (vs {complex_res.group_chat_baseline_tokens}, "
-        f"{complex_res.token_savings_pct:.1f}% saved)"
-    )
-    print(f"Output: {complex_res.final_output}")
+def _cmd_init(workspace: str | None) -> int:
+    root = Path(workspace or Path.cwd()).resolve()
+    db_dir = root / ".fluxdag"
+    db_dir.mkdir(parents=True, exist_ok=True)
+    db_path = db_dir / "fluxdag.db"
+    engine = SwarmEngine(db_path=db_path)
+    engine.close()
+    print(f"Initialized FluxDAG v2.0 workspace store at {db_path}")
     return 0
 
 
-def _cmd_run(goal: str, simulate_failure: bool, as_json: bool) -> int:
-    scheduler = FluxScheduler()
-    res = scheduler.run_sync(goal, simulate_failure=simulate_failure)
+def _cmd_demo() -> int:
+    engine = SwarmEngine(db_path=":memory:")
+    print("=== FluxDAG v2.0 Demo 1: Simple Fast-Path ===")
+    r1 = engine.run_autonomous_sync(goal="What is the HTTP status code for Not Found?", adapter="mock")
+    print(
+        f"run={r1.run_id} topology={r1.routing.topology.value if r1.routing else 'custom'} "
+        f"nodes={r1.nodes_executed} tokens={r1.tokens_used} status={r1.status}"
+    )
+    print(f"Output: {r1.final_output}\n")
+
+    print("=== FluxDAG v2.0 Demo 2: Complex Hybrid DAG + TDAG Recovery ===")
+    r2 = engine.run_autonomous_sync(
+        goal="Design, implement, benchmark, and verify a parallel lease-locked cache with fault recovery",
+        adapter="mock",
+        simulate_failure=True,
+    )
+    print(
+        f"run={r2.run_id} topology={r2.routing.topology.value if r2.routing else 'custom'} "
+        f"nodes={r2.nodes_executed} splits={r2.splits_triggered} pruned={r2.nodes_pruned} "
+        f"cib={r2.cib_handoff_bytes}B vs bcast={r2.broadcast_handoff_bytes}B status={r2.status}"
+    )
+    print(f"Output: {r2.final_output}")
+    engine.close()
+    return 0
+
+
+def _cmd_run(
+    goal: str,
+    adapter: str,
+    worktree: bool,
+    workspace: str | None,
+    simulate_failure: bool,
+    as_json: bool,
+    db_path: str | None,
+) -> int:
+    engine = SwarmEngine(db_path=db_path)
+    res = engine.run_autonomous_sync(
+        goal=goal,
+        adapter=adapter,
+        workspace_root=workspace or Path.cwd(),
+        isolation="worktree" if worktree else "inherit",
+        simulate_failure=simulate_failure,
+    )
+    engine.close()
     if as_json:
         print(json.dumps(res.to_dict(), indent=2, default=str))
     else:
         print(
-            f"[{res.status}] topology={res.routing.topology.value} "
-            f"difficulty={res.routing.difficulty:.2f} "
-            f"tokens={res.tokens_used}/{res.group_chat_baseline_tokens} "
-            f"savings={res.token_savings_pct:.1f}% "
-            f"splits={res.splits_triggered} pruned={res.nodes_pruned}"
+            f"[{res.status}] run={res.run_id} adapter={adapter} "
+            f"nodes={res.nodes_executed} splits={res.splits_triggered} "
+            f"wt_landed={res.worktrees_landed} tokens={res.tokens_used} "
+            f"cib={res.cib_handoff_bytes}B/bcast={res.broadcast_handoff_bytes}B"
         )
         print(res.final_output)
+    return 0 if res.status == "done" else 1
+
+
+def _cmd_status(run_id: str | None, db_path: str | None) -> int:
+    engine = SwarmEngine(db_path=db_path)
+    snap = engine.snapshot(run_id=run_id)
+    engine.close()
+    print(json.dumps(snap, indent=2, default=str))
     return 0
 
 
-def _cmd_print_config(target: str) -> int:
-    root = _repo_root()
-    if target == "antigravity":
-        cfg = {
-            "mcpServers": {
-                "fluxdag": {
-                    "command": "python3",
-                    "args": ["-m", "fluxdag.mcp_server"],
-                    "env": {"PYTHONPATH": root},
-                }
-            }
-        }
-        print(json.dumps(cfg, indent=2))
-        return 0
-
-    if target == "codex":
-        print(
-            "[mcp_servers.fluxdag]\n"
-            'command = "python3"\n'
-            'args = ["-m", "fluxdag.mcp_server"]\n\n'
-            "[mcp_servers.fluxdag.env]\n"
-            f'PYTHONPATH = "{root}"'
-        )
-        return 0
-
-    raise ValueError(f"Unsupported config target: {target}")
+def _cmd_install(
+    target: str,
+    http_url: str | None,
+    project_dir: str | None,
+    apply: bool,
+) -> int:
+    items = install_target(target=target, http_url=http_url, project_dir=project_dir, apply=apply)
+    for item in items:
+        print(f"=== {item['target']} ({item['format']}) ===")
+        if item["written_path"]:
+            print(f"Wrote: {item['written_path']}")
+        else:
+            print(f"Project path: {item['project_path']} | Global hint: {item['global_hint']}")
+        print(item["content"].rstrip())
+        print(item["instructions"])
+        print()
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="fluxdag",
-        description="FluxDAG — Dynamic DAG Swarm Coordinator CLI",
+        description="FluxDAG v2.0 — Antigravity-Swarm-Grade Universal DAG Swarm Engine & MCP Control Plane",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("demo", help="Run offline fast-path and failure-recovery demos")
-    sub.add_parser("benchmark", help="Compare Flat Group-Chat vs Static DAG vs FluxDAG")
+    init_p = sub.add_parser("init", help="Initialize a local .fluxdag/fluxdag.db workspace store")
+    init_p.add_argument("--workspace", default=None, help="Workspace directory (default: cwd)")
 
-    serve_p = sub.add_parser("serve", help="Start the Live Swarm Board HTTP UI")
-    serve_p.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
-    serve_p.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
+    sub.add_parser("demo", help="Run offline fast-path and TDAG recovery demos")
+    sub.add_parser("benchmark", help="Run real local git-worktree and ShellAdapter benchmark suite")
 
-    sub.add_parser("mcp", help="Start the stdio JSON-RPC 2.0 MCP server")
+    serve_p = sub.add_parser("serve", help="Start Live Mission Control UI + SSE + Streamable HTTP /mcp")
+    serve_p.add_argument("--host", default="127.0.0.1")
+    serve_p.add_argument("--port", type=int, default=8765)
+    serve_p.add_argument("--db", default=None, help="SQLite DB path")
 
-    run_p = sub.add_parser("run", help="Execute a goal through FluxScheduler")
+    sub.add_parser("mcp", help="Start stdio JSON-RPC 2.0 MCP server")
+
+    run_p = sub.add_parser("run", help="Run a goal autonomously via pluggable worker adapter")
     run_p.add_argument("goal", help="Goal prompt to execute")
-    run_p.add_argument(
-        "--simulate-failure",
-        action="store_true",
-        help="Inject a first-attempt VERIFY failure to trigger TDAG split_node recovery",
-    )
-    run_p.add_argument("--json", action="store_true", help="Print full RunResult as JSON")
+    run_p.add_argument("--adapter", default="mock", choices=["mock", "shell", "codex", "claude", "openai"])
+    run_p.add_argument("--worktree", action="store_true", help="Isolate parallel workers in git worktrees")
+    run_p.add_argument("--workspace", default=None, help="Workspace root directory")
+    run_p.add_argument("--simulate-failure", action="store_true")
+    run_p.add_argument("--json", action="store_true")
+    run_p.add_argument("--db", default=None, help="SQLite DB path")
 
-    cfg_p = sub.add_parser("print-config", help="Print Antigravity or Codex MCP config")
-    cfg_p.add_argument("target", choices=["antigravity", "codex"], help="Target client config")
+    status_p = sub.add_parser("status", help="Print JSON snapshot of current or specified swarm run")
+    status_p.add_argument("--run-id", default=None)
+    status_p.add_argument("--db", default=None)
+
+    inst_p = sub.add_parser("install", help="Generate/apply MCP configs for Antigravity, Claude, Codex, or Cursor")
+    inst_p.add_argument("target", choices=["antigravity", "claude", "codex", "cursor", "all"])
+    inst_p.add_argument("--http", dest="http_url", default=None, help="Use Streamable HTTP URL (e.g. http://127.0.0.1:8765/mcp)")
+    inst_p.add_argument("--project", dest="project_dir", default=None, help="Project directory for --apply")
+    inst_p.add_argument("--apply", action="store_true", help="Merge/write project-local config file")
 
     return parser
 
@@ -129,21 +155,38 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
+    if args.command == "init":
+        return _cmd_init(args.workspace)
     if args.command == "demo":
         return _cmd_demo()
     if args.command == "benchmark":
         print_benchmark()
         return 0
     if args.command == "serve":
-        serve_live_board(host=args.host, port=args.port)
+        serve_live_board(host=args.host, port=args.port, db_path=args.db)
         return 0
     if args.command == "mcp":
         run_stdio_server()
         return 0
     if args.command == "run":
-        return _cmd_run(args.goal, simulate_failure=args.simulate_failure, as_json=args.json)
-    if args.command == "print-config":
-        return _cmd_print_config(args.target)
+        return _cmd_run(
+            goal=args.goal,
+            adapter=args.adapter,
+            worktree=args.worktree,
+            workspace=args.workspace,
+            simulate_failure=args.simulate_failure,
+            as_json=args.json,
+            db_path=args.db,
+        )
+    if args.command == "status":
+        return _cmd_status(run_id=args.run_id, db_path=args.db)
+    if args.command == "install":
+        return _cmd_install(
+            target=args.target,
+            http_url=args.http_url,
+            project_dir=args.project_dir,
+            apply=args.apply,
+        )
 
     parser.print_help()
     return 1

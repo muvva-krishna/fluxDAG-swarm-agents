@@ -10,5 +10,9 @@ venv/
 reference_repos/
 live_playwright_hybrid_tdag_split.png
 fluxdag_svg_dag_live.png
-graphify-out/cache/
-graphify-out/.graphify_*
+graphify-out/
+.fluxdag/
+*.db
+*.db-wal
+*.db-shm
+uv.lock

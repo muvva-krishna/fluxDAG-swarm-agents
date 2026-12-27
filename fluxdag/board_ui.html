@@ -1,0 +1,1302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FluxDAG v2.0 — Swarm Mission Control</title>
+<style>
+  :root {
+    --bg: #07090d;
+    --surface: #0e121b;
+    --surface-2: #131926;
+    --surface-3: #192132;
+    --line: rgba(255,255,255,0.075);
+    --line-strong: rgba(255,255,255,0.14);
+    --text: #eef2f8;
+    --muted: #8492a8;
+    --dim: #556278;
+    --cyan: #38bdf8;
+    --violet: #a78bfa;
+    --emerald: #34d399;
+    --amber: #fbbf24;
+    --rose: #f87171;
+    --slate: #64748b;
+    --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --ease: cubic-bezier(.22,1,.36,1);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 13px; -webkit-font-smoothing: antialiased; }
+  body { display: flex; flex-direction: column; }
+
+  /* Header */
+  header {
+    height: 54px; flex: 0 0 54px; display: flex; align-items: center; gap: 10px; padding: 0 16px;
+    background: rgba(14,18,27,0.88); backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--line); z-index: 20;
+  }
+  .brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 14px; letter-spacing: -0.02em; white-space: nowrap; }
+  .brand-mark {
+    width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center;
+    background: linear-gradient(135deg, rgba(56,189,248,0.22), rgba(167,139,250,0.22));
+    border: 1px solid rgba(56,189,248,0.35); color: var(--cyan); font-family: var(--mono); font-size: 12px;
+  }
+  .live-pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 99px;
+    font-size: 11px; font-weight: 500; color: var(--muted); background: rgba(255,255,255,0.03);
+    border: 1px solid var(--line);
+  }
+  .live-dot { width: 7px; height: 7px; border-radius: 99px; background: var(--dim); }
+  .live-dot.on { background: var(--emerald); box-shadow: 0 0 0 0 rgba(52,211,153,0.7); animation: dotPulse 2.2s infinite; }
+  @keyframes dotPulse {
+    0% { box-shadow: 0 0 0 0 rgba(52,211,153,0.55); }
+    70% { box-shadow: 0 0 0 6px rgba(52,211,153,0); }
+    100% { box-shadow: 0 0 0 0 rgba(52,211,153,0); }
+  }
+  .run-select {
+    max-width: 250px; background: var(--surface-2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 10px; font-size: 12px; outline: none; transition: border-color .18s;
+  }
+  .run-select:hover, .run-select:focus { border-color: var(--line-strong); }
+  .telemetry { display: flex; align-items: center; gap: 6px; margin: 0 auto; }
+  .t-pill {
+    display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 99px;
+    background: rgba(255,255,255,0.025); border: 1px solid var(--line); font-size: 11px; color: var(--muted);
+    white-space: nowrap;
+  }
+  .t-pill b { font-family: var(--mono); font-weight: 600; color: var(--text); font-size: 11.5px; }
+  .t-pill.active b { color: var(--violet); }
+  .t-pill.done b { color: var(--emerald); }
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--surface-2); color: var(--text);
+    font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap;
+    transition: all .18s var(--ease);
+  }
+  .btn:hover { background: var(--surface-3); border-color: var(--line-strong); transform: translateY(-0.5px); }
+  .btn.primary {
+    background: linear-gradient(135deg, #0ea5e9, #6366f1); border-color: rgba(255,255,255,0.18);
+    color: #fff; font-weight: 600; box-shadow: 0 4px 18px rgba(56,189,248,0.18);
+  }
+  .btn.primary:hover { filter: brightness(1.08); box-shadow: 0 6px 24px rgba(56,189,248,0.28); }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--muted); padding: 5px 8px; }
+  .btn.ghost:hover { background: rgba(255,255,255,0.05); color: var(--text); }
+  .btn.danger { color: var(--rose); border-color: rgba(248,113,113,0.25); background: rgba(248,113,113,0.07); }
+  .btn.danger:hover { background: rgba(248,113,113,0.14); border-color: rgba(248,113,113,0.45); }
+  .btn.sm { padding: 4px 9px; font-size: 11px; border-radius: 6px; }
+
+  /* Main 2-Pane Stage */
+  .stage { flex: 1; display: grid; grid-template-columns: 1fr 395px; min-height: 0; position: relative; }
+  @media (max-width: 1080px) { .stage { grid-template-columns: 1fr; } .rail { display: none; } }
+
+  /* Canvas */
+  .canvas-pane {
+    position: relative; overflow: hidden;
+    background:
+      radial-gradient(620px circle at 20% 18%, rgba(56,189,248,0.06), transparent 60%),
+      radial-gradient(620px circle at 80% 78%, rgba(167,139,250,0.06), transparent 60%),
+      radial-gradient(circle at 1px 1px, rgba(255,255,255,0.055) 1px, transparent 0),
+      var(--bg);
+    background-size: auto, auto, 24px 24px, auto;
+    cursor: grab;
+  }
+  .canvas-pane.grabbing { cursor: grabbing; }
+  #dag-svg { width: 100%; height: 100%; display: block; user-select: none; }
+
+  /* SVG Animations */
+  .edge-flow { stroke-dasharray: 8 6; animation: flowDash 0.95s linear infinite; }
+  .edge-recovery { stroke-dasharray: 5 5; animation: flowDash 1.45s linear infinite; }
+  .edge-queued { stroke-dasharray: 2 5; }
+  .edge-mention { stroke-dasharray: 4 5; opacity: 0.65; }
+  .edge-group { cursor: pointer; }
+  .edge-group:hover .edge-vis { stroke-width: 3.1; filter: url(#glow-cyan); }
+  .edge-hit { stroke: transparent; stroke-width: 16; fill: none; }
+  @keyframes flowDash { to { stroke-dashoffset: -28; } }
+  .pulse-ring { transform-box: fill-box; transform-origin: center; animation: ringPulse 1.8s var(--ease) infinite; }
+  @keyframes ringPulse {
+    0% { opacity: 0.58; transform: scale(1); }
+    100% { opacity: 0; transform: scale(1.12); }
+  }
+  .node-card { cursor: pointer; transition: opacity .2s var(--ease); }
+  .node-card:hover .node-rect { stroke-opacity: 1; }
+  .node-rect { transition: stroke .22s var(--ease), fill .22s var(--ease); }
+
+  /* Canvas Overlays */
+  .topo-chip {
+    position: absolute; top: 14px; left: 16px; display: inline-flex; align-items: center; gap: 8px;
+    padding: 5px 11px; border-radius: 99px; font-size: 11px; font-family: var(--mono);
+    background: rgba(14,18,27,0.8); backdrop-filter: blur(12px); border: 1px solid var(--line);
+    color: var(--muted); z-index: 5; pointer-events: none;
+  }
+  .topo-chip b { color: var(--text); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+  .canvas-tools {
+    position: absolute; top: 14px; right: 14px; display: flex; gap: 4px; padding: 4px;
+    background: rgba(14,18,27,0.82); backdrop-filter: blur(12px);
+    border: 1px solid var(--line); border-radius: 10px; z-index: 5;
+  }
+  .legend {
+    position: absolute; bottom: 16px; left: 16px; display: flex; align-items: center; gap: 11px;
+    padding: 6px 12px; border-radius: 99px; font-size: 10.5px; color: var(--muted);
+    background: rgba(14,18,27,0.82); backdrop-filter: blur(12px); border: 1px solid var(--line);
+    z-index: 5; flex-wrap: wrap;
+  }
+  .lg-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .lg-line { width: 16px; height: 0; border-top: 2px solid var(--emerald); }
+  .lg-line.flow { border-top: 2px dashed var(--cyan); }
+  .lg-line.wait { border-top: 2px dotted var(--slate); }
+  .lg-line.rec { border-top: 2px dashed var(--violet); }
+  .lg-line.msg { border-top: 2px dashed var(--amber); }
+
+  /* Floating Hover Tooltip */
+  .edge-tip {
+    position: fixed; pointer-events: none; z-index: 55; max-width: 310px;
+    padding: 9px 12px; border-radius: 10px; font-size: 11.5px; line-height: 1.4;
+    background: rgba(14,18,27,0.96); backdrop-filter: blur(14px);
+    border: 1px solid rgba(56,189,248,0.38); box-shadow: 0 12px 32px rgba(0,0,0,0.55);
+    display: none; color: #dbeafe;
+  }
+  .edge-tip .tip-h { font-family: var(--mono); font-size: 10.5px; color: var(--cyan); margin-bottom: 3px; font-weight: 600; }
+
+  /* Floating Now-Working Bar */
+  .now-bar {
+    position: absolute; bottom: 16px; right: 16px;
+    display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 99px;
+    background: rgba(14,18,27,0.9); backdrop-filter: blur(16px);
+    border: 1px solid var(--line-strong); box-shadow: 0 12px 36px rgba(0,0,0,0.45);
+    z-index: 6; font-size: 11.5px; color: var(--muted); max-width: 48%;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: all .25s var(--ease);
+  }
+  .now-bar.working { border-color: rgba(167,139,250,0.5); box-shadow: 0 12px 40px rgba(139,92,246,0.25); color: var(--text); }
+  .eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; flex: 0 0 auto; }
+  .eq i { display: block; width: 2.5px; background: var(--violet); border-radius: 2px; animation: eqBar 0.9s ease-in-out infinite; }
+  .eq i:nth-child(2) { animation-delay: 0.2s; background: var(--cyan); }
+  .eq i:nth-child(3) { animation-delay: 0.4s; background: var(--violet); }
+  @keyframes eqBar { 0%,100% { height: 4px; } 50% { height: 12px; } }
+  .now-timer { font-family: var(--mono); color: var(--cyan); font-size: 11px; flex: 0 0 auto; }
+
+  /* Right Side Rail */
+  .rail { display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-left: 1px solid var(--line); }
+  .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; padding: 8px; border-bottom: 1px solid var(--line); flex: 0 0 auto; }
+  .tab {
+    padding: 7px 4px; border-radius: 7px; border: 1px solid transparent; background: transparent;
+    color: var(--muted); font-size: 11.5px; font-weight: 500; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 4px; transition: all .16s var(--ease);
+  }
+  .tab:hover { color: var(--text); background: rgba(255,255,255,0.03); }
+  .tab.active { color: var(--text); background: var(--surface-3); border-color: var(--line); }
+  .tab-count { font-family: var(--mono); font-size: 9.5px; padding: 1px 4px; border-radius: 99px; background: rgba(255,255,255,0.06); color: var(--muted); }
+  .rail-body { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+
+  .sec-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--dim); font-weight: 600; margin: 4px 2px 2px; }
+  .flow-step {
+    padding: 10px 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line);
+    cursor: pointer; transition: all .18s var(--ease); position: relative;
+  }
+  .flow-step:hover { border-color: var(--line-strong); background: var(--surface-3); }
+  .flow-step.running { border-color: rgba(167,139,250,0.48); background: linear-gradient(135deg, rgba(167,139,250,0.12), rgba(56,189,248,0.05)); }
+  .flow-activity { font-family: var(--mono); font-size: 10.8px; color: var(--cyan); margin-top: 5px; line-height: 1.35; }
+  .flow-summary { font-size: 11.5px; color: #cbd5e1; margin-top: 5px; line-height: 1.4; }
+  .flow-handoff {
+    margin-top: 7px; padding: 5px 8px; border-radius: 6px; font-size: 10.5px;
+    background: rgba(52,211,153,0.07); border: 1px solid rgba(52,211,153,0.2); color: #a7f3d0;
+    font-family: var(--mono); display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  }
+  .flow-handoff.in { background: rgba(56,189,248,0.07); border-color: rgba(56,189,248,0.2); color: #bae6fd; margin-top: 4px; }
+
+  .agent-card {
+    padding: 10px 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line);
+    cursor: pointer; transition: all .18s var(--ease);
+  }
+  .agent-card:hover { border-color: var(--line-strong); background: var(--surface-3); }
+  .agent-card.working {
+    border-color: rgba(167,139,250,0.45);
+    background: linear-gradient(135deg, rgba(167,139,250,0.11), rgba(56,189,248,0.05));
+  }
+  .agent-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .agent-name { display: flex; align-items: center; gap: 7px; font-weight: 600; font-family: var(--mono); font-size: 11.8px; }
+  .s-dot { width: 7px; height: 7px; border-radius: 99px; flex: 0 0 7px; }
+  .s-dot.done { background: var(--emerald); }
+  .s-dot.working, .s-dot.running { background: var(--violet); box-shadow: 0 0 8px var(--violet); animation: dotPulse 1.5s infinite; }
+  .s-dot.failed { background: var(--rose); }
+  .s-dot.pending, .s-dot.waiting { background: var(--amber); }
+  .s-dot.pruned, .s-dot.killed { background: var(--slate); }
+  .agent-meta { display: flex; align-items: center; justify-content: space-between; margin-top: 5px; font-size: 11px; color: var(--muted); gap: 6px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 5px;
+    font-size: 9.8px; font-family: var(--mono); background: rgba(255,255,255,0.04); border: 1px solid var(--line); color: var(--muted);
+  }
+  .chip.done { color: var(--emerald); border-color: rgba(52,211,153,0.28); background: rgba(52,211,153,0.07); }
+  .chip.working, .chip.running { color: var(--violet); border-color: rgba(167,139,250,0.35); background: rgba(167,139,250,0.1); }
+  .chip.failed { color: var(--rose); border-color: rgba(248,113,113,0.32); background: rgba(248,113,113,0.08); }
+  .chip.cyan { color: var(--cyan); border-color: rgba(56,189,248,0.28); background: rgba(56,189,248,0.07); }
+  .chip.amber { color: var(--amber); border-color: rgba(251,191,36,0.3); background: rgba(251,191,36,0.07); }
+
+  /* Board */
+  .msg-item { padding: 9px 11px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--line); }
+  .msg-meta { display: flex; align-items: center; justify-content: space-between; font-size: 11px; margin-bottom: 4px; }
+  .msg-sender { font-weight: 600; font-family: var(--mono); color: var(--text); }
+  .msg-body { font-size: 11.8px; color: #cbd5e1; line-height: 1.45; word-break: break-word; }
+  .composer { display: flex; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--line); background: var(--surface); }
+  .composer input {
+    flex: 1; background: var(--bg); color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 7px 10px; font-size: 12px; outline: none;
+  }
+  .composer input:focus { border-color: var(--cyan); }
+
+  /* Collapsible Artifacts */
+  details.art { border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2); overflow: hidden; }
+  details.art summary { padding: 8px 11px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; font-family: var(--mono); font-size: 11.5px; list-style: none; }
+  details.art summary::-webkit-details-marker { display: none; }
+  details.art pre { margin: 0; padding: 9px 11px; border-top: 1px solid var(--line); background: var(--bg); font-family: var(--mono); font-size: 11px; color: #b8c4d9; white-space: pre-wrap; word-break: break-word; max-height: 200px; overflow: auto; }
+
+  /* Slide-over Inspector Drawer */
+  .drawer {
+    position: fixed; top: 54px; right: 0; bottom: 0; width: 420px; max-width: 94vw;
+    background: rgba(14,18,27,0.97); backdrop-filter: blur(18px);
+    border-left: 1px solid var(--line-strong); box-shadow: -20px 0 50px rgba(0,0,0,0.55);
+    transform: translateX(100%); transition: transform .24s var(--ease);
+    display: flex; flex-direction: column; z-index: 40;
+  }
+  .drawer.open { transform: translateX(0); }
+  .drawer-h { padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .drawer-b { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .kv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .kv { padding: 9px 11px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--line); }
+  .kv-l { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--dim); margin-bottom: 3px; }
+  .kv-v { font-size: 12px; font-family: var(--mono); color: var(--text); }
+  .bar { height: 5px; border-radius: 99px; background: rgba(255,255,255,0.06); overflow: hidden; margin-top: 5px; }
+  .bar > span { display: block; height: 100%; background: linear-gradient(90deg, var(--cyan), var(--emerald)); border-radius: 99px; }
+  .link-card {
+    padding: 8px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line);
+    cursor: pointer; margin-top: 6px; transition: border-color .15s;
+  }
+  .link-card:hover { border-color: var(--cyan); }
+
+  /* Modals */
+  .backdrop {
+    position: fixed; inset: 0; background: rgba(3,5,9,0.72); backdrop-filter: blur(6px);
+    display: none; align-items: center; justify-content: center; z-index: 60; padding: 20px;
+  }
+  .backdrop.open { display: flex; animation: fadeIn .16s ease; }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  .modal {
+    width: 620px; max-width: 100%; max-height: 90vh; overflow: hidden; display: flex; flex-direction: column;
+    background: var(--surface); border: 1px solid var(--line-strong); border-radius: 14px;
+    box-shadow: 0 24px 70px rgba(0,0,0,0.65);
+  }
+  .modal-h { padding: 15px 18px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 14px; }
+  .modal-b { padding: 16px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 13px; }
+  .preset-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  @media (max-width: 600px) { .preset-grid { grid-template-columns: 1fr; } }
+  .preset { padding: 11px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); cursor: pointer; text-align: left; color: var(--text); transition: all .18s var(--ease); }
+  .preset:hover { border-color: var(--cyan); background: rgba(56,189,248,0.07); }
+  .preset b { display: block; font-size: 12px; margin-bottom: 3px; }
+  .preset span { font-size: 11px; color: var(--muted); line-height: 1.35; display: block; }
+  .field label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 5px; font-weight: 500; }
+  .field input[type="text"], .field textarea, .field select {
+    width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 10px; font-size: 12.5px; font-family: inherit; outline: none;
+  }
+  .field input[type="text"].mono { font-family: var(--mono); font-size: 11.5px; }
+  .field input:focus, .field textarea:focus, .field select:focus { border-color: var(--cyan); }
+  .hint-box { font-size: 11.5px; color: var(--muted); padding: 8px 11px; border-radius: 8px; background: rgba(56,189,248,0.06); border: 1px solid rgba(56,189,248,0.2); line-height: 1.4; }
+  .seg { display: inline-flex; gap: 3px; padding: 3px; border-radius: 9px; background: var(--bg); border: 1px solid var(--line); }
+  .seg button { padding: 5px 11px; border-radius: 6px; border: none; background: transparent; color: var(--muted); font-size: 11.5px; cursor: pointer; font-weight: 500; }
+  .seg button.active { background: var(--surface-3); color: var(--text); }
+  .code-box { position: relative; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-family: var(--mono); font-size: 11.5px; color: #dbeafe; white-space: pre; overflow-x: auto; line-height: 1.5; }
+  .copy-btn { position: absolute; top: 8px; right: 8px; }
+  .toast { position: fixed; bottom: 20px; right: 20px; padding: 9px 14px; border-radius: 9px; background: var(--surface-3); border: 1px solid var(--line-strong); color: var(--text); font-size: 12px; z-index: 80; opacity: 0; transform: translateY(8px); transition: all .2s var(--ease); pointer-events: none; }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .empty { padding: 28px 12px; text-align: center; color: var(--dim); font-size: 12px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <span class="brand-mark">◈</span>
+    <span>FluxDAG v2.0</span>
+    <span class="live-pill"><span id="sse-dot" class="live-dot"></span><span id="sse-label">Connecting</span></span>
+  </div>
+  <select id="run-select" class="run-select" title="Switch swarm run"></select>
+  <div class="telemetry">
+    <span class="t-pill active">Active <b id="kpi-active">0</b></span>
+    <span class="t-pill done">Done <b id="kpi-done">0/0</b></span>
+    <span class="t-pill">Handoff <b id="kpi-cib">0t</b></span>
+    <span class="t-pill">Tokens <b id="kpi-tokens">0</b></span>
+    <span class="t-pill">Splits <b id="kpi-splits">0</b></span>
+  </div>
+  <button class="btn ghost sm" id="refresh-btn" title="Refresh live state and reconnect stream">↻ Refresh</button>
+  <button class="btn danger sm" id="reset-btn" title="Clear all swarm runs, messages, and artifacts">Reset</button>
+  <button class="btn" id="open-connect">Connect App</button>
+  <button class="btn primary" id="open-launch">+ New Swarm</button>
+</header>
+
+<div class="stage">
+  <div class="canvas-pane" id="canvas-pane">
+    <div class="topo-chip"><b id="topo-name">IDLE</b><span id="run-mode">—</span></div>
+    <div class="canvas-tools">
+      <button class="btn ghost sm" id="zoom-out" title="Zoom out">−</button>
+      <button class="btn ghost sm" id="zoom-fit" title="Fit graph">Fit</button>
+      <button class="btn ghost sm" id="zoom-in" title="Zoom in">+</button>
+    </div>
+    <svg id="dag-svg" viewBox="0 0 1000 560" preserveAspectRatio="xMidYMid meet">
+      <defs>
+        <filter id="glow-violet" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="5" result="blur"/>
+          <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <filter id="glow-cyan" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="3.5" result="blur"/>
+          <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <marker id="arr-dim" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M0 1 L9 5 L0 9 z" fill="#475569"/>
+        </marker>
+        <marker id="arr-done" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M0 1 L9 5 L0 9 z" fill="#34d399"/>
+        </marker>
+        <marker id="arr-flow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M0 1 L9 5 L0 9 z" fill="#38bdf8"/>
+        </marker>
+        <marker id="arr-rec" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M0 1 L9 5 L0 9 z" fill="#a78bfa"/>
+        </marker>
+        <marker id="arr-msg" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+          <path d="M0 1 L9 5 L0 9 z" fill="#fbbf24"/>
+        </marker>
+      </defs>
+      <g id="dag-viewport">
+        <g id="dag-mentions"></g>
+        <g id="dag-edges"></g>
+        <g id="dag-nodes"></g>
+      </g>
+    </svg>
+    <div class="legend">
+      <span class="lg-item"><i class="lg-line"></i>Coordinated</span>
+      <span class="lg-item"><i class="lg-line flow"></i>Coordinating now</span>
+      <span class="lg-item"><i class="lg-line wait"></i>Queued</span>
+      <span class="lg-item"><i class="lg-line rec"></i>TDAG recovery</span>
+      <span class="lg-item"><i class="lg-line msg"></i>@mention</span>
+    </div>
+    <div id="now-bar" class="now-bar">Ready · click a node or arrow to trace handoffs</div>
+  </div>
+
+  <aside class="rail">
+    <div class="tabs">
+      <button class="tab active" data-tab="flow">Flow <span class="tab-count" id="cnt-flow">0</span></button>
+      <button class="tab" data-tab="agents">Agents <span class="tab-count" id="cnt-agents">0</span></button>
+      <button class="tab" data-tab="board">Board <span class="tab-count" id="cnt-board">0</span></button>
+      <button class="tab" data-tab="artifacts">Files <span class="tab-count" id="cnt-art">0</span></button>
+    </div>
+    <div class="rail-body" id="rail-body"></div>
+    <div class="composer" id="board-composer" style="display:none">
+      <input id="msg-input" placeholder="Message @coordinator or @worker..." />
+      <button class="btn primary sm" id="send-msg-btn">Send</button>
+    </div>
+  </aside>
+</div>
+
+<div class="edge-tip" id="edge-tip"></div>
+
+<!-- Slide-Over Inspector Drawer (Nodes & Arrows) -->
+<aside class="drawer" id="drawer">
+  <div class="drawer-h">
+    <div style="display:flex;align-items:center;gap:8px;min-width:0">
+      <span class="s-dot" id="dr-dot"></span>
+      <strong id="dr-title" style="font-family:var(--mono);font-size:12.5px;overflow:hidden;text-overflow:ellipsis">inspector</strong>
+    </div>
+    <button class="btn ghost sm" id="dr-close">✕</button>
+  </div>
+  <div class="drawer-b" id="dr-body"></div>
+</aside>
+
+<!-- New Swarm Launch Modal -->
+<div class="backdrop" id="launch-modal">
+  <div class="modal">
+    <div class="modal-h">
+      <span>Launch New Swarm</span>
+      <button class="btn ghost sm" data-close="launch-modal">✕</button>
+    </div>
+    <div class="modal-b">
+      <div>
+        <div class="sec-label" style="margin-bottom:6px">Quick Animated Demos</div>
+        <div class="preset-grid">
+          <button class="preset" data-preset="tdag">
+            <b>⚡ TDAG Failure Recovery</b>
+            <span>Parallel fan-out, verify failure, dynamic Diagnose→Patch→Retest split.</span>
+          </button>
+          <button class="preset" data-preset="parallel">
+            <b>◈ Parallel Fan-Out</b>
+            <span>Plan → concurrent workers with CIB handoffs → synthesis.</span>
+          </button>
+          <button class="preset" data-preset="fast">
+            <b>→ Fast-Path</b>
+            <span>Low-complexity goal routed to a single fast worker.</span>
+          </button>
+        </div>
+      </div>
+      <div class="field">
+        <label>Custom Goal / Prompt</label>
+        <textarea id="launch-goal" rows="2" placeholder="e.g. Build a crash-safe Python mini-ledger with WAL recovery and tests"></textarea>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div class="field">
+          <label>Execution Mode / Adapter</label>
+          <select id="launch-adapter">
+            <option value="mock">Live Demo (mock, animated)</option>
+            <option value="codex_resume">Existing Codex Session (resume --last)</option>
+            <option value="codex">OpenAI Codex CLI (new session)</option>
+            <option value="claude">Claude Code CLI (real repo)</option>
+            <option value="openai">OpenAI-Compatible API</option>
+            <option value="host_swarm">Host MCP Swarm (manual)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Workspace Isolation</label>
+          <select id="launch-isolation">
+            <option value="inherit">inherit (shared workspace)</option>
+            <option value="worktree">worktree (isolated git branches)</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label>Workspace Directory (target repo for Codex / Claude / worktrees)</label>
+        <input type="text" class="mono" id="launch-workspace" placeholder="/home/krishna/fluxdag-codex-test" />
+      </div>
+      <div class="hint-box" id="adapter-hint" style="display:none"></div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);cursor:pointer">
+        <input type="checkbox" id="launch-fail" /> Inject first-attempt VERIFY failure (live TDAG split_node)
+      </label>
+      <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:4px">
+        <button class="btn" data-close="launch-modal">Cancel</button>
+        <button class="btn primary" id="launch-submit">Launch Swarm</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Connect App Modal -->
+<div class="backdrop" id="connect-modal">
+  <div class="modal">
+    <div class="modal-h">
+      <span>Connect Your AI Coding App</span>
+      <button class="btn ghost sm" data-close="connect-modal">✕</button>
+    </div>
+    <div class="modal-b">
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+        <div class="seg" id="client-seg">
+          <button class="active" data-client="antigravity">Antigravity</button>
+          <button data-client="claude">Claude Code</button>
+          <button data-client="codex">Codex CLI</button>
+          <button data-client="cursor">Cursor</button>
+        </div>
+        <div class="seg" id="transport-seg">
+          <button class="active" data-transport="http">Live HTTP /mcp</button>
+          <button data-transport="stdio">Stdio</button>
+        </div>
+      </div>
+      <div style="font-size:12px;color:var(--muted)" id="connect-hint"></div>
+      <div class="code-box">
+        <button class="btn sm copy-btn" id="copy-config-btn">Copy</button>
+        <div id="connect-code"></div>
+      </div>
+      <div style="font-size:11.5px;color:var(--muted);line-height:1.5;padding:10px 12px;border-radius:9px;background:var(--surface-2);border:1px solid var(--line)">
+        <b style="color:var(--text)">Live Monitoring:</b> Connect over <code>http://127.0.0.1:5898/mcp</code> while this server runs.
+        Solid arrows show completed handoffs; animated dashed arrows with moving packets show active coordination; click any arrow or node to trace what was passed along.
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const STATUS_COLOR = {
+  done: '#34d399', running: '#a78bfa', working: '#a78bfa',
+  failed: '#f87171', pending: '#fbbf24', waiting: '#fbbf24',
+  pruned: '#64748b', killed: '#475569'
+};
+const OP_SHORT = { plan: 'PLAN', execute: 'EXEC', verify: 'VERIFY', diagnose: 'DIAG', patch: 'PATCH', synthesize: 'SYNTH', review: 'REVIEW' };
+
+let state = null;
+let selectedRunId = '';
+let selectedNodeId = null;
+let selectedEdge = null; // { source, target }
+let activeTab = 'flow';
+let view = { x: 0, y: 0, scale: 1 };
+let dragging = false, dragStart = { x: 0, y: 0 };
+let nodeStartTimes = {};
+let snippetsData = null;
+let connClient = 'antigravity', connTransport = 'http';
+let refreshTimer = null;
+let sseSource = null;
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 2200);
+}
+function fmtMs(ms) { return ms >= 1000 ? (ms / 1000).toFixed(1) + 's' : (ms > 0 ? Math.round(ms) + 'ms' : ''); }
+function workerMap() {
+  const map = {};
+  ((state && state.workers) || []).forEach(w => { map[w.node_id] = w; map[w.name] = w; });
+  return map;
+}
+function nodeLabel(n) { return (n && n.metadata && n.metadata.agent_name) || (n ? n.node_id : ''); }
+function trunc(s, n) { const str = String(s ?? ''); return str.length > n ? str.slice(0, n - 1) + '…' : str; }
+
+function scheduleRefresh(delay = 70) {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => fetchState(selectedRunId), delay);
+}
+
+async function fetchState(runId) {
+  try {
+    const q = runId ? `?run_id=${encodeURIComponent(runId)}` : '';
+    const res = await fetch('/api/state' + q);
+    state = await res.json();
+    if (state.run && !selectedRunId) selectedRunId = state.run.run_id;
+    const now = Date.now();
+    const runningSet = new Set();
+    ((state.dag || {}).nodes || []).forEach(n => {
+      if (n.status === 'running') {
+        runningSet.add(n.node_id);
+        if (!nodeStartTimes[n.node_id]) nodeStartTimes[n.node_id] = now;
+      }
+    });
+    Object.keys(nodeStartTimes).forEach(k => { if (!runningSet.has(k)) delete nodeStartTimes[k]; });
+    render();
+  } catch (_) {}
+}
+
+function render() {
+  if (!state) return;
+  const runs = state.runs || [];
+  const sel = document.getElementById('run-select');
+  const currentId = state.run ? state.run.run_id : '';
+  sel.innerHTML = runs.length
+    ? runs.map(r => `<option value="${esc(r.run_id)}" ${r.run_id === currentId ? 'selected' : ''}>${esc(trunc(r.title, 30))} · ${esc(r.status)}</option>`).join('')
+    : '<option value="">No runs yet</option>';
+
+  const nodes = (state.dag || {}).nodes || [];
+  const activeCount = nodes.filter(n => n.status === 'running').length;
+  const doneCount = nodes.filter(n => n.status === 'done').length;
+  const splitsCount = nodes.filter(n => n.metadata && n.metadata.stage === 'diagnose').length;
+  const m = state.metrics || {};
+
+  document.getElementById('kpi-active').textContent = activeCount;
+  document.getElementById('kpi-done').textContent = `${doneCount}/${nodes.length}`;
+  document.getElementById('kpi-cib').textContent = `${m.cib_tokens || 0}t`;
+  document.getElementById('kpi-tokens').textContent = (m.tokens_used || 0).toLocaleString();
+  document.getElementById('kpi-splits').textContent = splitsCount;
+
+  const topo = state.routing ? state.routing.topology : (nodes.length ? 'custom' : 'idle');
+  document.getElementById('topo-name').textContent = topo.replace('_', ' ');
+  document.getElementById('run-mode').textContent = state.run ? state.run.mode.replace('_', ' ') : '—';
+
+  document.getElementById('cnt-flow').textContent = nodes.length;
+  document.getElementById('cnt-agents').textContent = (state.workers || []).length;
+  document.getElementById('cnt-board').textContent = (state.messages || []).length;
+  document.getElementById('cnt-art').textContent = Object.keys((state.blackboard || {}).latest || {}).length;
+
+  renderDag(state.dag || { nodes: [], edges: [], layers: [] });
+  renderRail();
+  renderNowBar(nodes);
+  if (document.getElementById('drawer').classList.contains('open')) {
+    if (selectedEdge) renderEdgeDrawer(selectedEdge.source, selectedEdge.target);
+    else if (selectedNodeId) renderNodeDrawer(selectedNodeId);
+  }
+}
+
+function renderDag(dag) {
+  const mentionsG = document.getElementById('dag-mentions');
+  const edgesG = document.getElementById('dag-edges');
+  const nodesG = document.getElementById('dag-nodes');
+  const nodes = dag.nodes || [];
+  const edges = dag.edges || [];
+  const wMap = workerMap();
+
+  if (!nodes.length) {
+    mentionsG.innerHTML = ''; edgesG.innerHTML = '';
+    const mc = (state && state.mcp_client) || {};
+    const statusLine = mc.connected_recently
+      ? `Codex MCP connected (${mc.last_method || 'active'}) · ready for next swarm`
+      : `Listening for Codex on ${mc.endpoint || 'http://127.0.0.1:5898/mcp'}`;
+    nodesG.innerHTML = `<text x="500" y="264" text-anchor="middle" fill="${mc.connected_recently ? '#34d399' : '#38bdf8'}" font-size="13" font-family="ui-monospace,monospace">${esc(statusLine)}</text>
+      <text x="500" y="290" text-anchor="middle" fill="#64748b" font-size="12.5" font-family="Inter,sans-serif">Start a swarm from your existing Codex session or click <tspan fill="#e2e8f0" font-weight="600">+ New Swarm</tspan></text>`;
+    return;
+  }
+
+  const byId = Object.fromEntries(nodes.map(n => [n.node_id, n]));
+  const nameToId = {};
+  nodes.forEach(n => { nameToId[n.node_id] = n.node_id; nameToId[nodeLabel(n)] = n.node_id; });
+
+  const layers = (dag.layers && dag.layers.length) ? dag.layers : [nodes.map(n => n.node_id)];
+  const svgEl = document.getElementById('dag-svg');
+  const nw = 190, nh = 86;
+  const colGap = nw + 104;
+  const rowGap = nh + 52;
+  const maxRows = Math.max(1, ...layers.map(l => l.length));
+  const padX = 130, padY = 120;
+  const totalW = Math.max(980, padX * 2 + Math.max(0, layers.length - 1) * colGap + nw);
+  const totalH = Math.max(560, padY * 2 + Math.max(0, maxRows - 1) * rowGap + nh);
+  svgEl.setAttribute('viewBox', `0 0 ${totalW} ${totalH}`);
+
+  const pos = {};
+  const layerOf = {};
+  layers.forEach((layer, li) => {
+    const x = layers.length === 1 ? totalW / 2 : padX + nw / 2 + li * colGap;
+    const layerH = (layer.length - 1) * rowGap;
+    layer.forEach((nid, ri) => {
+      const y = (totalH - layerH) / 2 + ri * rowGap;
+      pos[nid] = { x, y };
+      layerOf[nid] = li;
+    });
+  });
+
+  // Subtle dashed amber arcs for direct @mention Message Board coordination (non-duplicate pairs)
+  const edgePairSet = new Set(edges.map(e => `${e.source}->${e.target}`));
+  const mentionPairs = new Set();
+  const mentionArcs = [];
+  ((state && state.messages) || []).forEach(m => {
+    const srcId = nameToId[m.sender];
+    if (!srcId || !pos[srcId]) return;
+    (m.recipients || []).forEach(r => {
+      const dstId = nameToId[r];
+      if (!dstId || !pos[dstId] || dstId === srcId) return;
+      const key = `${srcId}->${dstId}`;
+      if (edgePairSet.has(key) || mentionPairs.has(key)) return;
+      mentionPairs.add(key);
+      const a = pos[srcId], b = pos[dstId];
+      const mx = (a.x + b.x) / 2, ctrlY = Math.min(a.y, b.y) - nh / 2 - 58;
+      const d = `M ${a.x} ${a.y - nh / 2} Q ${mx} ${ctrlY}, ${b.x} ${b.y - nh / 2}`;
+      mentionArcs.push(`<path class="edge-mention" style="opacity:0.48" d="${d}" fill="none" stroke="#fbbf24" stroke-width="1.3" marker-end="url(#arr-msg)"><title>@${esc(m.sender)} → @${esc(r)}: ${esc(trunc(m.body, 80))}</title></path>`);
+    });
+  });
+  mentionsG.innerHTML = mentionArcs.join('');
+
+  // DAG edges: solid (coordinated), animated dashed (coordinating now), dotted (queued), violet dashed (TDAG recovery)
+  edgesG.innerHTML = edges.map((e, idx) => {
+    const a = pos[e.source], b = pos[e.target];
+    if (!a || !b) return '';
+    const span = (layerOf[e.target] ?? 0) - (layerOf[e.source] ?? 0);
+    const isSkip = span > 1 && Math.abs(a.y - b.y) < nh * 0.9;
+    let d, mx, my;
+    if (isSkip) {
+      const archUp = idx % 2 === 0;
+      const sy = archUp ? a.y - nh / 2 : a.y + nh / 2;
+      const ey = archUp ? b.y - nh / 2 : b.y + nh / 2;
+      const lift = 44 + span * 22;
+      const ctrlY = archUp ? Math.min(a.y, b.y) - nh / 2 - lift : Math.max(a.y, b.y) + nh / 2 + lift;
+      d = `M ${a.x} ${sy} Q ${(a.x + b.x) / 2} ${ctrlY}, ${b.x} ${ey}`;
+      mx = (a.x + b.x) / 2;
+      my = 0.25 * sy + 0.5 * ctrlY + 0.25 * ey;
+    } else {
+      const x1 = a.x + nw / 2, y1 = a.y, x2 = b.x - nw / 2, y2 = b.y;
+      const dx = Math.max(46, Math.abs(x2 - x1) * 0.48);
+      d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+      mx = (x1 + x2) / 2;
+      my = (y1 + y2) / 2;
+    }
+    const srcNode = byId[e.source], dstNode = byId[e.target];
+    const isRec = Boolean(dstNode && dstNode.metadata && dstNode.metadata.recovered_from);
+    const isFlowing = dstNode && dstNode.status === 'running';
+    const isDone = srcNode && srcNode.status === 'done' && Boolean(e.contract);
+    const isSelEdge = selectedEdge && selectedEdge.source === e.source && selectedEdge.target === e.target;
+
+    let stroke = 'rgba(100,116,139,0.45)', marker = 'url(#arr-dim)', cls = 'edge-queued', sw = 1.6, packet = '';
+    if (isFlowing) {
+      stroke = '#38bdf8'; marker = 'url(#arr-flow)'; cls = 'edge-flow'; sw = 2.4;
+      packet = `<circle r="3.8" fill="#e0f2fe" filter="url(#glow-cyan)"><animateMotion dur="1.15s" repeatCount="indefinite" path="${d}"/></circle>`;
+    } else if (isRec && !isDone) {
+      stroke = '#a78bfa'; marker = 'url(#arr-rec)'; cls = 'edge-recovery'; sw = 1.9;
+    } else if (isDone) {
+      stroke = isSelEdge ? '#38bdf8' : '#34d399';
+      marker = isSelEdge ? 'url(#arr-flow)' : 'url(#arr-done)';
+      cls = ''; // SOLID arrow = already coordinated!
+      sw = isSelEdge ? 2.8 : 2.1;
+    }
+
+    const tok = e.contract && e.contract.token_count ? e.contract.token_count : 0;
+    let badge = '';
+    if (tok > 0 || isFlowing) {
+      const lbl = tok > 0 ? `${tok}t` : 'flow';
+      const bCol = isFlowing ? '#38bdf8' : '#34d399';
+      badge = `<g transform="translate(${mx},${my})">
+        <rect x="-19" y="-9" width="38" height="18" rx="9" fill="#0e121b" stroke="${bCol}" stroke-opacity="0.65" stroke-width="1"/>
+        <text y="3.5" text-anchor="middle" fill="${bCol}" font-size="9.5" font-family="ui-monospace,monospace">${lbl}</text>
+      </g>`;
+    }
+    return `<g class="edge-group" data-src="${esc(e.source)}" data-dst="${esc(e.target)}" data-idx="${idx}"
+      onclick="openEdgeDrawer('${esc(e.source)}','${esc(e.target)}')"
+      onmousemove="showEdgeTip(event,'${esc(e.source)}','${esc(e.target)}')"
+      onmouseleave="hideEdgeTip()">
+      <path class="edge-hit" d="${d}"/>
+      <path class="edge-vis ${cls}" d="${d}" fill="none" stroke="${stroke}" stroke-width="${sw}" marker-end="${marker}"/>
+      ${packet}${badge}
+    </g>`;
+  }).join('');
+
+  // Node cards with live activity + micro stats
+  nodesG.innerHTML = nodes.map(n => {
+    const p = pos[n.node_id];
+    if (!p) return '';
+    const w = wMap[n.node_id] || wMap[nodeLabel(n)];
+    const col = STATUS_COLOR[n.status] || '#64748b';
+    const isRun = n.status === 'running';
+    const isSel = !selectedEdge && n.node_id === selectedNodeId;
+    const x = p.x - nw / 2, y = p.y - nh / 2;
+    const title = trunc(nodeLabel(n), 18);
+    const opLabel = OP_SHORT[n.operator] || String(n.operator).toUpperCase();
+
+    let line2 = '';
+    if (isRun) {
+      line2 = trunc((w && w.current_activity) || `Working: ${n.goal}`, 29);
+    } else if (n.status === 'done' && n.output_contract) {
+      line2 = trunc(n.output_contract.summary, 29);
+    } else if (n.status === 'failed') {
+      line2 = trunc(n.error || 'Failed', 29);
+    } else {
+      line2 = trunc(n.goal || '', 29);
+    }
+
+    const fromTxt = n.dependencies && n.dependencies.length
+      ? `← ${trunc(n.dependencies[0], 10)}${n.dependencies.length > 1 ? ` +${n.dependencies.length - 1}` : ''}`
+      : 'root';
+    const tok = w ? ((w.tokens_in || 0) + (w.tokens_out || 0)) : 0;
+    const dur = w && w.duration_ms ? fmtMs(w.duration_ms) : '';
+    const statRight = [tok ? `${tok}t` : '', dur].filter(Boolean).join(' · ');
+
+    const halo = isRun
+      ? `<rect class="pulse-ring" x="${x-4}" y="${y-4}" width="${nw+8}" height="${nh+8}" rx="15" fill="none" stroke="${col}" stroke-width="2" filter="url(#glow-violet)"/>`
+      : '';
+    const stroke = isSel ? '#38bdf8' : col;
+    const opacity = n.status === 'pruned' ? '0.42' : '1';
+    return `<g class="node-card" style="opacity:${opacity}" onclick="openNodeDrawer('${esc(n.node_id)}')">
+      ${halo}
+      <rect class="node-rect" x="${x}" y="${y}" width="${nw}" height="${nh}" rx="12"
+        fill="${isRun ? '#17142b' : '#111622'}" stroke="${stroke}" stroke-opacity="${isRun || isSel ? 1 : 0.62}" stroke-width="${isRun || isSel ? 2.1 : 1.4}"/>
+      <circle cx="${x+15}" cy="${y+20}" r="4.2" fill="${col}"/>
+      <text x="${x+25}" y="${y+24}" fill="#eef2f8" font-size="11.5" font-weight="600" font-family="ui-monospace,monospace">${esc(title)}</text>
+      <rect x="${x+nw-48}" y="${y+10}" width="38" height="16" rx="5" fill="rgba(255,255,255,0.05)" stroke="rgba(255,255,255,0.08)"/>
+      <text x="${x+nw-29}" y="${y+21}" text-anchor="middle" fill="${col}" font-size="8.6" font-weight="600" font-family="ui-monospace,monospace">${esc(opLabel)}</text>
+      <text x="${x+14}" y="${y+45}" fill="${isRun ? '#bae6fd' : '#94a3b8'}" font-size="10.2" font-family="${isRun ? 'ui-monospace,monospace' : 'Inter,sans-serif'}">${esc(line2)}</text>
+      <line x1="${x+12}" y1="${y+58}" x2="${x+nw-12}" y2="${y+58}" stroke="rgba(255,255,255,0.06)"/>
+      <text x="${x+14}" y="${y+73}" fill="#64748b" font-size="9.4" font-family="ui-monospace,monospace">${esc(fromTxt)}</text>
+      <text x="${x+nw-14}" y="${y+73}" text-anchor="end" fill="#64748b" font-size="9.4" font-family="ui-monospace,monospace">${esc(statRight)}</text>
+    </g>`;
+  }).join('');
+
+  applyTransform();
+}
+
+function showEdgeTip(ev, src, dst) {
+  const e = ((state && state.dag && state.dag.edges) || []).find(x => x.source === src && x.target === dst);
+  if (!e) return;
+  const nodes = (state.dag || {}).nodes || [];
+  const dstNode = nodes.find(n => n.node_id === dst);
+  const mode = (dstNode && dstNode.status === 'running') ? 'Coordinating now (dashed)' : (e.contract ? 'Coordinated (solid)' : 'Queued');
+  const summary = e.contract ? trunc(e.contract.summary, 150) : 'Waiting for upstream agent to finish.';
+  const tok = e.contract ? `${e.contract.token_count || 0}t` : '';
+  const files = e.contract && e.contract.files_changed && e.contract.files_changed.length ? ` · ${e.contract.files_changed.join(', ')}` : '';
+  const tip = document.getElementById('edge-tip');
+  tip.innerHTML = `<div class="tip-h">${esc(src)} → ${esc(dst)} · ${esc(mode)}</div><div>${esc(summary)}</div>${tok ? `<div style="margin-top:4px;color:#34d399;font-family:var(--mono);font-size:10px">${esc(tok + files)} · click to inspect</div>` : ''}`;
+  tip.style.display = 'block';
+  tip.style.left = Math.min(window.innerWidth - 330, ev.clientX + 14) + 'px';
+  tip.style.top = Math.min(window.innerHeight - 130, ev.clientY + 14) + 'px';
+}
+function hideEdgeTip() { document.getElementById('edge-tip').style.display = 'none'; }
+
+function applyTransform() {
+  document.getElementById('dag-viewport').setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.scale})`);
+}
+
+function renderNowBar(nodes) {
+  const bar = document.getElementById('now-bar');
+  const running = nodes.filter(n => n.status === 'running');
+  const wMap = workerMap();
+  if (running.length) {
+    bar.classList.add('working');
+    const first = running[0];
+    const w = wMap[first.node_id] || wMap[nodeLabel(first)];
+    const act = (w && w.current_activity) ? ` · ${trunc(w.current_activity, 36)}` : '';
+    const oldest = Math.min(...running.map(n => nodeStartTimes[n.node_id] || Date.now()));
+    bar.innerHTML = `<span class="eq"><i></i><i></i><i></i></span>
+      <span><b>${esc(nodeLabel(first))}${running.length > 1 ? ` +${running.length-1}` : ''}</b>${esc(act)}</span>
+      <span class="now-timer" id="live-timer">${((Date.now()-oldest)/1000).toFixed(1)}s</span>`;
+  } else {
+    bar.classList.remove('working');
+    const st = state.run ? state.run.status : 'idle';
+    if (st === 'done') bar.innerHTML = `<span style="color:var(--emerald)">●</span> Coordinated · click any arrow or node to trace`;
+    else if (st === 'failed') bar.innerHTML = `<span style="color:var(--rose)">●</span> Run failed · click red node for error`;
+    else bar.innerHTML = `Ready · click any arrow or node to inspect`;
+  }
+}
+
+function renderRail() {
+  const body = document.getElementById('rail-body');
+  document.getElementById('board-composer').style.display = activeTab === 'board' ? 'flex' : 'none';
+  const wMap = workerMap();
+
+  if (activeTab === 'flow') {
+    const dag = (state && state.dag) || { nodes: [], edges: [], layers: [] };
+    if (!dag.nodes.length) { body.innerHTML = '<div class="empty">No flow yet. Launch a swarm or connect Codex/Claude.</div>'; return; }
+    const orderedIds = (dag.layers || []).flat();
+    const byId = Object.fromEntries(dag.nodes.map(n => [n.node_id, n]));
+    const ordered = orderedIds.length ? orderedIds.map(id => byId[id]).filter(Boolean) : dag.nodes;
+    body.innerHTML = ordered.map(n => {
+      const w = wMap[n.node_id] || wMap[nodeLabel(n)];
+      const incoming = dag.edges.filter(e => e.target === n.node_id && e.contract);
+      const outgoing = dag.edges.filter(e => e.source === n.node_id);
+      const tok = w ? (w.tokens_in || 0) + (w.tokens_out || 0) : 0;
+      const dur = w && w.duration_ms ? fmtMs(w.duration_ms) : '';
+      const stat = [tok ? `${tok}t` : '', dur].filter(Boolean).join(' · ');
+      const act = n.status === 'running' ? ((w && w.current_activity) || `Working on ${n.goal}`) : '';
+      return `<div class="flow-step ${esc(n.status)}" onclick="openNodeDrawer('${esc(n.node_id)}')">
+        <div class="agent-top">
+          <span class="agent-name"><span class="s-dot ${esc(n.status)}"></span>${esc(nodeLabel(n))}</span>
+          <span style="display:flex;gap:4px;align-items:center">
+            ${stat ? `<span class="chip">${esc(stat)}</span>` : ''}
+            <span class="chip ${esc(n.status)}">${esc(OP_SHORT[n.operator] || n.operator)}</span>
+          </span>
+        </div>
+        ${incoming.length ? `<div class="flow-handoff in"><span>← from ${esc(incoming.map(e=>e.source).join(', '))}</span><span>${incoming.reduce((s,e)=>s+(e.contract.token_count||0),0)}t</span></div>` : ''}
+        ${act ? `<div class="flow-activity">▸ ${esc(act)}</div>` : ''}
+        ${n.status === 'done' && n.output_contract ? `<div class="flow-summary">${esc(trunc(n.output_contract.summary, 115))}</div>` : ''}
+        ${n.status === 'failed' ? `<div class="flow-summary" style="color:#fca5a5">${esc(trunc(n.error || 'Failed', 110))}</div>` : ''}
+        ${n.status === 'pending' ? `<div class="flow-summary" style="color:var(--dim)">${esc(trunc(n.goal, 95))}</div>` : ''}
+        ${outgoing.length && n.output_contract ? `<div class="flow-handoff" onclick="event.stopPropagation();openEdgeDrawer('${esc(n.node_id)}','${esc(outgoing[0].target)}')">
+          <span>→ passed to ${esc(outgoing.map(e=>e.target).join(', '))}</span><span>${n.output_contract.token_count || 0}t</span>
+        </div>` : ''}
+      </div>`;
+    }).join('');
+    return;
+  }
+
+  if (activeTab === 'agents') {
+    const workers = state.workers || [];
+    if (!workers.length) { body.innerHTML = '<div class="empty">No agents registered yet.</div>'; return; }
+    const working = workers.filter(w => w.state === 'working');
+    const queued = workers.filter(w => w.state === 'waiting' || w.state === 'stopped');
+    const done = workers.filter(w => !['working','waiting','stopped'].includes(w.state));
+    const card = w => {
+      const canKill = w.state === 'working' || w.state === 'waiting';
+      const hasBranch = Boolean(w.branch && w.workspace_mode === 'worktree');
+      const tok = (w.tokens_in || 0) + (w.tokens_out || 0);
+      return `<div class="agent-card ${w.state === 'working' ? 'working' : ''}" onclick="openNodeDrawer('${esc(w.node_id)}')">
+        <div class="agent-top">
+          <span class="agent-name"><span class="s-dot ${esc(w.state)}"></span>${esc(w.name)}</span>
+          <span class="chip ${esc(w.state)}">${esc(w.state)}</span>
+        </div>
+        ${w.current_activity && w.state === 'working' ? `<div class="flow-activity">▸ ${esc(w.current_activity)}</div>` : ''}
+        <div class="agent-meta">
+          <span>${esc(w.role)}</span>
+          <span style="display:flex;gap:5px;align-items:center">
+            ${tok ? `<span class="chip">${tok}t</span>` : ''}
+            ${hasBranch ? `<button class="btn sm" onclick="event.stopPropagation();landWt('${esc(w.node_id)}')">Land</button>` : ''}
+            ${canKill ? `<button class="btn sm danger" onclick="event.stopPropagation();killW('${esc(w.name)}')">Kill</button>` : ''}
+          </span>
+        </div>
+      </div>`;
+    };
+    let html = '';
+    if (working.length) html += `<div class="sec-label">Working Now (${working.length})</div>` + working.map(card).join('');
+    if (queued.length) html += `<div class="sec-label">Queued (${queued.length})</div>` + queued.map(card).join('');
+    if (done.length) html += `<div class="sec-label">Finished (${done.length})</div>` + done.map(card).join('');
+    body.innerHTML = html;
+    return;
+  }
+
+  if (activeTab === 'board') {
+    const msgs = state.messages || [];
+    if (!msgs.length) { body.innerHTML = '<div class="empty">No @mention messages yet.</div>'; return; }
+    body.innerHTML = msgs.slice(-60).map(m => `
+      <div class="msg-item">
+        <div class="msg-meta">
+          <span><span class="msg-sender">${esc(m.sender)}</span> <span style="color:var(--dim)">→ ${esc((m.recipients||[]).join(', '))}</span></span>
+          <span class="chip cyan">${esc(m.kind)}</span>
+        </div>
+        <div class="msg-body">${esc(m.body)}</div>
+      </div>`).join('');
+    body.scrollTop = body.scrollHeight;
+    return;
+  }
+
+  const bb = state.blackboard || { latest: {}, leases: [] };
+  const leases = bb.leases || [];
+  const latest = bb.latest || {};
+  const keys = Object.keys(latest);
+  let html = '';
+  if (leases.length) {
+    html += `<div class="sec-label">Active TTL Leases (${leases.length})</div><div style="display:flex;flex-wrap:wrap;gap:6px">` +
+      leases.map(l => `<span class="chip amber">${esc(l.key)} · ${esc(l.holder)}</span>`).join('') + `</div>`;
+  }
+  html += `<div class="sec-label">Versioned Artifacts (${keys.length})</div>`;
+  if (!keys.length) html += '<div class="empty">No artifacts committed yet.</div>';
+  else html += keys.map(k => {
+    const a = latest[k];
+    return `<details class="art"><summary><span>${esc(a.artifact_id)}</span><span class="chip">v${a.version} · ${esc((a.checksum||'').slice(0,7))}</span></summary><pre>${esc(JSON.stringify(a.content, null, 2))}</pre></details>`;
+  }).join('');
+  body.innerHTML = html;
+}
+
+function openNodeDrawer(nodeId) {
+  selectedEdge = null;
+  selectedNodeId = nodeId;
+  document.getElementById('drawer').classList.add('open');
+  renderNodeDrawer(nodeId);
+  renderDag((state && state.dag) || { nodes: [], edges: [], layers: [] });
+}
+function openEdgeDrawer(src, dst) {
+  selectedEdge = { source: src, target: dst };
+  selectedNodeId = null;
+  document.getElementById('drawer').classList.add('open');
+  renderEdgeDrawer(src, dst);
+  renderDag((state && state.dag) || { nodes: [], edges: [], layers: [] });
+}
+function closeDrawer() {
+  document.getElementById('drawer').classList.remove('open');
+  selectedNodeId = null; selectedEdge = null;
+  if (state) renderDag(state.dag || { nodes: [], edges: [], layers: [] });
+}
+
+function renderEdgeDrawer(src, dst) {
+  const dag = (state && state.dag) || { nodes: [], edges: [] };
+  const e = dag.edges.find(x => x.source === src && x.target === dst);
+  const dstNode = dag.nodes.find(n => n.node_id === dst);
+  const status = (dstNode && dstNode.status === 'running') ? 'running' : (e && e.contract ? 'done' : 'pending');
+  const statusLabel = status === 'running' ? 'Coordinating Now (dashed arrow)' : (status === 'done' ? 'Coordinated · Delivered (solid arrow)' : 'Queued · Waiting');
+  document.getElementById('dr-title').textContent = `${src} → ${dst}`;
+  document.getElementById('dr-dot').className = `s-dot ${status}`;
+  const c = e ? e.contract : null;
+  const confPct = c ? Math.round((c.confidence || 0) * 100) : 0;
+
+  // Related board messages mentioning either side
+  const msgs = ((state && state.messages) || []).filter(m =>
+    (m.sender === src && (m.recipients || []).includes(dst)) ||
+    (m.sender === dst && (m.recipients || []).includes(src)) ||
+    m.node_id === src
+  ).slice(-6);
+
+  let html = `<div class="kv"><div class="kv-l">Arrow State</div><div class="kv-v" style="color:${STATUS_COLOR[status]}">${esc(statusLabel)}</div></div>`;
+  if (c) {
+    html += `<div class="kv">
+      <div class="kv-l">Passed Handoff Contract (${c.token_count || 0} tokens)</div>
+      <div style="font-size:12.5px;color:#e2e8f0;line-height:1.5;margin-top:4px">${esc(c.summary)}</div>
+      <div style="margin-top:9px;display:flex;justify-content:space-between;font-size:10.5px;color:var(--muted)"><span>Confidence</span><span>${confPct}%</span></div>
+      <div class="bar"><span style="width:${confPct}%"></span></div>
+      ${(c.files_changed && c.files_changed.length) ? `<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:5px">${c.files_changed.map(f => `<span class="chip cyan">${esc(f)}</span>`).join('')}</div>` : ''}
+    </div>`;
+  } else {
+    html += `<div class="kv"><div class="kv-l">Passed Handoff Contract</div><div style="color:var(--muted);font-size:12px">Waiting for <code>${esc(src)}</code> to complete and emit its CIB contract.</div></div>`;
+  }
+  if (msgs.length) {
+    html += `<div class="sec-label">Related @mention Messages</div>` + msgs.map(m =>
+      `<div class="msg-item"><div class="msg-meta"><span class="msg-sender">${esc(m.sender)}</span><span class="chip cyan">${esc(m.kind)}</span></div><div class="msg-body">${esc(m.body)}</div></div>`
+    ).join('');
+  }
+  html += `<div style="display:flex;gap:8px">
+    <button class="btn sm" onclick="openNodeDrawer('${esc(src)}')">← Open ${esc(src)}</button>
+    <button class="btn sm primary" onclick="openNodeDrawer('${esc(dst)}')">Open ${esc(dst)} →</button>
+  </div>`;
+  document.getElementById('dr-body').innerHTML = html;
+}
+
+function renderNodeDrawer(nodeId) {
+  const dag = (state && state.dag) || { nodes: [], edges: [] };
+  const n = dag.nodes.find(x => x.node_id === nodeId);
+  if (!n) return;
+  const w = workerMap()[nodeId] || workerMap()[nodeLabel(n)];
+  document.getElementById('dr-title').textContent = nodeLabel(n);
+  document.getElementById('dr-dot').className = `s-dot ${n.status}`;
+  const incoming = dag.edges.filter(e => e.target === nodeId);
+  const outgoing = dag.edges.filter(e => e.source === nodeId);
+  const c = n.output_contract;
+  const confPct = c ? Math.round((c.confidence || 0) * 100) : 0;
+
+  let html = `
+    <div style="font-size:13px;line-height:1.5;color:#e2e8f0">${esc(n.goal)}</div>
+    ${w && w.current_activity && n.status === 'running' ? `<div class="kv" style="border-color:rgba(167,139,250,0.4)"><div class="kv-l" style="color:var(--violet)">Currently Working On</div><div class="flow-activity" style="margin-top:2px">▸ ${esc(w.current_activity)}</div></div>` : ''}
+    <div class="kv-grid">
+      <div class="kv"><div class="kv-l">Status</div><div class="kv-v" style="color:${STATUS_COLOR[n.status]||'#fff'}">${esc(n.status)}</div></div>
+      <div class="kv"><div class="kv-l">Operator</div><div class="kv-v">${esc(n.operator)}</div></div>
+      <div class="kv"><div class="kv-l">Adapter / Tier</div><div class="kv-v">${esc(n.adapter)} · ${esc(n.model_tier)}</div></div>
+      <div class="kv"><div class="kv-l">Tokens / Time</div><div class="kv-v">${w ? ((w.tokens_in||0)+(w.tokens_out||0)) : 0}t ${w && w.duration_ms ? '· ' + fmtMs(w.duration_ms) : ''}</div></div>
+    </div>`;
+
+  if (incoming.length) {
+    html += `<div class="sec-label">Received From Previous Agent(s)</div>` + incoming.map(e =>
+      `<div class="link-card" onclick="openEdgeDrawer('${esc(e.source)}','${esc(e.target)}')">
+        <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:11px;color:var(--cyan)"><span>← ${esc(e.source)}</span><span>${e.contract ? (e.contract.token_count||0)+'t' : 'waiting'}</span></div>
+        <div style="font-size:11.5px;color:#cbd5e1;margin-top:3px">${esc(e.contract ? trunc(e.contract.summary, 110) : 'Pending upstream handoff.')}</div>
+      </div>`
+    ).join('');
+  }
+  if (n.error) {
+    html += `<div class="kv" style="border-color:rgba(248,113,113,0.4);background:rgba(248,113,113,0.07)"><div class="kv-l" style="color:var(--rose)">Error Context</div><div style="font-family:var(--mono);font-size:11px;color:#fecaca;white-space:pre-wrap">${esc(n.error)}</div></div>`;
+  }
+  if (c) {
+    html += `<div class="kv">
+      <div class="kv-l">Passed On (${c.token_count || 0}t CIB Summary)</div>
+      <div style="font-size:12px;color:#cbd5e1;line-height:1.45;margin-top:3px">${esc(c.summary)}</div>
+      <div class="bar"><span style="width:${confPct}%"></span></div>
+      ${(c.files_changed && c.files_changed.length) ? `<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:5px">${c.files_changed.map(f => `<span class="chip cyan">${esc(f)}</span>`).join('')}</div>` : ''}
+      ${outgoing.length ? `<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:5px">${outgoing.map(e => `<button class="btn sm" onclick="openEdgeDrawer('${esc(nodeId)}','${esc(e.target)}')">→ ${esc(e.target)}</button>`).join('')}</div>` : ''}
+    </div>`;
+  }
+  if (n.workspace_mode === 'worktree') {
+    html += `<div style="display:flex;gap:8px">
+      <button class="btn sm" onclick="loadDiff('${esc(nodeId)}')">View Worktree Diff</button>
+      <button class="btn sm primary" onclick="landWt('${esc(nodeId)}')">Land Branch</button>
+    </div><div id="wt-diff-box"></div>`;
+  }
+  html += `<details class="art"><summary><span>Raw Node JSON</span><span class="chip">inspect</span></summary><pre>${esc(JSON.stringify(n, null, 2))}</pre></details>`;
+  document.getElementById('dr-body').innerHTML = html;
+}
+
+async function loadDiff(nodeId) {
+  const box = document.getElementById('wt-diff-box');
+  if (!box) return;
+  box.innerHTML = '<div class="muted" style="font-size:11px">Loading diff...</div>';
+  const res = await fetch(`/api/worktree/diff?node_id=${encodeURIComponent(nodeId)}&run_id=${encodeURIComponent(selectedRunId)}`);
+  const data = await res.json();
+  box.innerHTML = `<div class="code-box" style="max-height:180px;overflow:auto">${esc(data.diff_stat || data.status || data.error || 'No changes.')}</div>`;
+}
+
+async function launchSwarmPayload(payload) {
+  const res = await fetch('/api/swarms', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (data.run_id) {
+    selectedRunId = data.run_id;
+    document.getElementById('launch-modal').classList.remove('open');
+    toast(`Swarm ${data.run_id} launched`);
+    await fetchState(selectedRunId);
+  } else {
+    toast(data.error || 'Failed to launch swarm');
+  }
+}
+
+async function landWt(nodeId) {
+  const res = await fetch('/api/worktree/land', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ run_id: selectedRunId, node_id: nodeId })
+  });
+  const data = await res.json();
+  toast(data.landed ? `Landed ${nodeId}` : (data.error || 'Merge conflict (aborted cleanly)'));
+  scheduleRefresh(50);
+}
+
+async function killW(name) {
+  await fetch('/api/worker/kill', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ run_id: selectedRunId, target: name })
+  });
+  toast(`Killed worker ${name}`);
+  scheduleRefresh(50);
+}
+
+function updateAdapterHint() {
+  const v = document.getElementById('launch-adapter').value;
+  const h = document.getElementById('adapter-hint');
+  if (v === 'codex_resume') {
+    h.style.display = 'block';
+    h.innerHTML = 'Resumes your latest authenticated Codex CLI session (<code>codex exec resume --last --json -</code>) and streams live tool activity onto the DAG.';
+  } else if (v === 'codex') {
+    h.style.display = 'block';
+    h.innerHTML = 'Runs <code>codex exec -s workspace-write --json -</code> in the Workspace Directory below and streams live tool activity & token stats onto the DAG.';
+  } else if (v === 'claude') {
+    h.style.display = 'block';
+    h.innerHTML = 'Runs <code>claude -p --output-format json</code> in the Workspace Directory below.';
+  } else {
+    h.style.display = 'none';
+  }
+}
+
+async function openConnectModal() {
+  document.getElementById('connect-modal').classList.add('open');
+  if (!snippetsData) {
+    const res = await fetch('/api/install-snippets');
+    snippetsData = await res.json();
+  }
+  renderConnectSnippet();
+}
+function renderConnectSnippet() {
+  if (!snippetsData) return;
+  const info = snippetsData.targets[connClient][connTransport];
+  document.getElementById('connect-hint').innerHTML =
+    `Config file: <code>${esc(info.project_path)}</code> · Global hint: <code>${esc(info.global_hint)}</code>`;
+  document.getElementById('connect-code').textContent = info.content.trim();
+}
+
+// Event bindings
+document.getElementById('run-select').onchange = e => { selectedRunId = e.target.value; fetchState(selectedRunId); };
+document.getElementById('dr-close').onclick = closeDrawer;
+document.getElementById('launch-adapter').onchange = updateAdapterHint;
+document.getElementById('open-launch').onclick = () => {
+  const wsInp = document.getElementById('launch-workspace');
+  if (!wsInp.value && state) {
+    wsInp.value = (state.run && state.run.workspace_root) || state.default_workspace || '';
+  }
+  updateAdapterHint();
+  document.getElementById('launch-modal').classList.add('open');
+};
+document.getElementById('open-connect').onclick = openConnectModal;
+document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => document.getElementById(b.dataset.close).classList.remove('open'));
+document.querySelectorAll('.backdrop').forEach(b => b.onclick = e => { if (e.target === b) b.classList.remove('open'); });
+
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+  t.classList.add('active');
+  activeTab = t.dataset.tab;
+  renderRail();
+});
+
+document.querySelectorAll('.preset').forEach(p => p.onclick = () => {
+  const k = p.dataset.preset;
+  if (k === 'tdag') launchSwarmPayload({
+    goal: 'Design, implement, benchmark, and verify a parallel lease-locked cache with fault recovery',
+    adapter: 'mock', mode: 'autonomous', async_run: true, simulate_failure: true, step_delay_s: 0.9
+  });
+  else if (k === 'parallel') launchSwarmPayload({
+    goal: 'Build auth module and billing API client in parallel and synthesize contract',
+    adapter: 'mock', mode: 'autonomous', async_run: true, simulate_failure: false, step_delay_s: 0.85
+  });
+  else launchSwarmPayload({
+    goal: 'What is HTTP 404?',
+    adapter: 'mock', mode: 'autonomous', async_run: true, simulate_failure: false, step_delay_s: 0.65
+  });
+});
+
+document.getElementById('launch-submit').onclick = () => {
+  const goal = document.getElementById('launch-goal').value.trim();
+  if (!goal) { toast('Enter a goal or pick a preset'); return; }
+  const adapter = document.getElementById('launch-adapter').value;
+  const ws = document.getElementById('launch-workspace').value.trim() || undefined;
+  launchSwarmPayload({
+    goal,
+    adapter,
+    mode: adapter === 'host_swarm' ? 'host_swarm' : 'autonomous',
+    workspace_root: ws,
+    isolation: document.getElementById('launch-isolation').value,
+    simulate_failure: document.getElementById('launch-fail').checked,
+    async_run: adapter !== 'host_swarm',
+    step_delay_s: adapter === 'mock' ? 0.85 : 0.0
+  });
+  document.getElementById('launch-goal').value = '';
+};
+
+document.getElementById('send-msg-btn').onclick = async () => {
+  const inp = document.getElementById('msg-input');
+  const body = inp.value.trim();
+  if (!body || !selectedRunId) return;
+  await fetch('/api/board/post', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ run_id: selectedRunId, sender: 'human', body, kind: 'decision' })
+  });
+  inp.value = '';
+  scheduleRefresh(40);
+};
+document.getElementById('msg-input').onkeydown = e => { if (e.key === 'Enter') document.getElementById('send-msg-btn').click(); };
+
+document.querySelectorAll('#client-seg button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#client-seg button').forEach(x => x.classList.remove('active'));
+  b.classList.add('active'); connClient = b.dataset.client; renderConnectSnippet();
+});
+document.querySelectorAll('#transport-seg button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#transport-seg button').forEach(x => x.classList.remove('active'));
+  b.classList.add('active'); connTransport = b.dataset.transport; renderConnectSnippet();
+});
+document.getElementById('copy-config-btn').onclick = async () => {
+  await navigator.clipboard.writeText(document.getElementById('connect-code').textContent);
+  toast('Config copied to clipboard');
+};
+
+// Smooth Pan & Zoom
+const pane = document.getElementById('canvas-pane');
+pane.onmousedown = e => {
+  if (e.target.closest('.node-card, .edge-group, button, .canvas-tools, .legend')) return;
+  dragging = true; pane.classList.add('grabbing');
+  dragStart = { x: e.clientX - view.x, y: e.clientY - view.y };
+};
+window.onmousemove = e => {
+  if (!dragging) return;
+  view.x = e.clientX - dragStart.x; view.y = e.clientY - dragStart.y; applyTransform();
+};
+window.onmouseup = () => { dragging = false; pane.classList.remove('grabbing'); };
+pane.onwheel = e => {
+  e.preventDefault();
+  view.scale = Math.max(0.45, Math.min(2.2, view.scale * (e.deltaY < 0 ? 1.09 : 0.92)));
+  applyTransform();
+};
+document.getElementById('zoom-in').onclick = () => { view.scale = Math.min(2.2, view.scale * 1.15); applyTransform(); };
+document.getElementById('zoom-out').onclick = () => { view.scale = Math.max(0.45, view.scale * 0.87); applyTransform(); };
+document.getElementById('zoom-fit').onclick = () => { view = { x: 0, y: 0, scale: 1 }; applyTransform(); };
+
+setInterval(() => {
+  const tEl = document.getElementById('live-timer');
+  if (!tEl) return;
+  const times = Object.values(nodeStartTimes);
+  if (times.length) tEl.textContent = ((Date.now() - Math.min(...times)) / 1000).toFixed(1) + 's';
+}, 180);
+
+function connectSSE() {
+  if (sseSource) { try { sseSource.close(); } catch (_) {} }
+  const es = new EventSource('/api/events');
+  sseSource = es;
+  const dot = document.getElementById('sse-dot'), lbl = document.getElementById('sse-label');
+  es.onopen = () => { dot.classList.add('on'); lbl.textContent = 'Live'; };
+  es.onerror = () => { dot.classList.remove('on'); lbl.textContent = 'Reconnecting'; };
+  es.onmessage = ev => {
+    try {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === 'store_reset') {
+        selectedRunId = ''; selectedNodeId = null; selectedEdge = null;
+        nodeStartTimes = {}; view = { x: 0, y: 0, scale: 1 };
+        closeDrawer();
+      } else if (msg.type === 'worker_activity' && state && state.workers) {
+        const w = state.workers.find(x => x.node_id === msg.node_id);
+        if (w) w.current_activity = msg.activity;
+      } else if (msg.type === 'swarm_created' && msg.run_id) {
+        selectedRunId = msg.run_id;
+        selectedNodeId = null; selectedEdge = null;
+        closeDrawer();
+      }
+    } catch (_) {}
+    scheduleRefresh(60);
+  };
+}
+
+document.getElementById('refresh-btn').onclick = async () => {
+  snippetsData = null;
+  connectSSE();
+  await fetchState(selectedRunId);
+  toast('Refreshed live state');
+};
+
+document.getElementById('reset-btn').onclick = async () => {
+  if (!confirm('Clear all swarm runs, messages, and artifacts to start fresh?')) return;
+  const res = await fetch('/api/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  if (res.ok) {
+    selectedRunId = ''; selectedNodeId = null; selectedEdge = null;
+    nodeStartTimes = {}; view = { x: 0, y: 0, scale: 1 };
+    snippetsData = null;
+    closeDrawer();
+    await fetchState('');
+    toast('Workspace reset');
+  } else {
+    toast('Reset failed');
+  }
+};
+
+connectSSE();
+fetchState('');
+</script>
+</body>
+</html>

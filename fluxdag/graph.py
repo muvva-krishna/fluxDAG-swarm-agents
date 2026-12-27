@@ -1,132 +1,38 @@
-"""Dynamic task DAG, handoff contracts, and adaptive graph mutations for FluxDAG."""
+"""Dynamic task DAG with sharding, TDAG split_node recovery, topological layers, and pruning."""
 
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass, field
-from enum import Enum
 from typing import Any
 
+from fluxdag.models import (
+    DAGEdge,
+    DAGNode,
+    HandoffContract,
+    MAX_CONTRACT_CHARS,
+    MAX_CONTRACT_TOKENS,
+    ModelTier,
+    NodeStatus,
+    OperatorType,
+    WorkspaceMode,
+)
 
-MAX_CONTRACT_CHARS = 1200
-MAX_CONTRACT_TOKENS = 300
-
-
-class NodeStatus(str, Enum):
-    """Execution lifecycle status of a DAG node."""
-
-    PENDING = "pending"
-    RUNNING = "running"
-    DONE = "done"
-    FAILED = "failed"
-    PRUNED = "pruned"
-
-
-class OperatorType(str, Enum):
-    """Typed cognitive operator executed by a DAG node."""
-
-    PLAN = "plan"
-    EXECUTE = "execute"
-    VERIFY = "verify"
-    DIAGNOSE = "diagnose"
-    PATCH = "patch"
-    SYNTHESIZE = "synthesize"
-
-
-def _truncate_summary(text: str, max_chars: int = MAX_CONTRACT_CHARS) -> str:
-    """Cap a handoff summary to at most `max_chars` characters (~300 tokens)."""
-    if len(text) <= max_chars:
-        return text
-    if max_chars <= 3:
-        return text[:max_chars]
-    return text[: max_chars - 3] + "..."
-
-
-@dataclass
-class HandoffContract:
-    """Compact Cognitive Information Bottleneck (CIB) handoff between nodes."""
-
-    source_node: str
-    target_node: str
-    summary: str
-    status: str = "ok"
-    artifact_ids: list[str] = field(default_factory=list)
-    confidence: float = 1.0
-
-    def __post_init__(self) -> None:
-        self.summary = _truncate_summary(self.summary, MAX_CONTRACT_CHARS)
-
-    def token_count(self) -> int:
-        """Estimate token count of the summary using a 4-chars-per-token heuristic."""
-        if not self.summary:
-            return 0
-        return (len(self.summary) + 3) // 4
-
-    def to_dict(self) -> dict[str, Any]:
-        """Serialize the contract to a JSON-compatible dictionary."""
-        return {
-            "source_node": self.source_node,
-            "target_node": self.target_node,
-            "summary": self.summary,
-            "status": self.status,
-            "artifact_ids": list(self.artifact_ids),
-            "confidence": self.confidence,
-            "token_count": self.token_count(),
-        }
-
-
-@dataclass
-class DAGNode:
-    """A single executable unit inside a DynamicDAG."""
-
-    node_id: str
-    goal: str
-    operator: OperatorType
-    model_tier: str = "argon"
-    tools: list[str] = field(default_factory=list)
-    status: NodeStatus = NodeStatus.PENDING
-    dependencies: list[str] = field(default_factory=list)
-    output_contract: HandoffContract | None = None
-    importance_score: float = 1.0
-    error: str | None = None
-    metadata: dict[str, Any] = field(default_factory=dict)
-
-    def to_dict(self) -> dict[str, Any]:
-        """Serialize the node to a JSON-compatible dictionary."""
-        return {
-            "node_id": self.node_id,
-            "goal": self.goal,
-            "operator": self.operator.value if isinstance(self.operator, Enum) else str(self.operator),
-            "model_tier": self.model_tier,
-            "tools": list(self.tools),
-            "status": self.status.value if isinstance(self.status, Enum) else str(self.status),
-            "dependencies": list(self.dependencies),
-            "output_contract": self.output_contract.to_dict() if self.output_contract else None,
-            "importance_score": self.importance_score,
-            "error": self.error,
-            "metadata": dict(self.metadata),
-        }
-
-
-@dataclass
-class DAGEdge:
-    """Directed dependency edge between two DAG nodes with an optional handoff contract."""
-
-    source: str
-    target: str
-    contract: HandoffContract | None = None
-
-    def to_dict(self) -> dict[str, Any]:
-        """Serialize the edge to a JSON-compatible dictionary."""
-        return {
-            "source": self.source,
-            "target": self.target,
-            "contract": self.contract.to_dict() if self.contract else None,
-        }
+__all__ = [
+    "DAGEdge",
+    "DAGNode",
+    "DynamicDAG",
+    "HandoffContract",
+    "MAX_CONTRACT_CHARS",
+    "MAX_CONTRACT_TOKENS",
+    "ModelTier",
+    "NodeStatus",
+    "OperatorType",
+    "WorkspaceMode",
+]
 
 
 class DynamicDAG:
-    """Mutable directed acyclic graph supporting adaptive splitting, pruning, and short-circuiting."""
+    """Mutable directed acyclic graph supporting adaptive sharding, splitting, and pruning."""
 
     def __init__(self) -> None:
         self.nodes: dict[str, DAGNode] = {}
@@ -140,7 +46,6 @@ class DynamicDAG:
         return node
 
     def _has_path(self, start: str, goal: str) -> bool:
-        """Return True if there is a directed path from `start` to `goal`."""
         visited: set[str] = set()
         queue: deque[str] = deque([start])
         while queue:
@@ -161,7 +66,7 @@ class DynamicDAG:
         target: str,
         contract: HandoffContract | None = None,
     ) -> DAGEdge:
-        """Add a directed edge `source -> target`, raising ValueError on missing nodes or cycles."""
+        """Add a directed edge `source -> target`, rejecting missing nodes, self-loops, and cycles."""
         if source not in self.nodes:
             raise ValueError(f"Source node '{source}' does not exist in DAG")
         if target not in self.nodes:
@@ -206,8 +111,52 @@ class DynamicDAG:
                 ready.append(node)
         return ready
 
+    def topological_layers(self) -> list[list[str]]:
+        """Compute deterministic topological layers for rendering and frontier planning."""
+        if not self.nodes:
+            return []
+
+        indegree: dict[str, int] = {nid: 0 for nid in self.nodes}
+        adjacency: dict[str, list[str]] = {nid: [] for nid in self.nodes}
+        seen_edges: set[tuple[str, str]] = set()
+
+        for edge in self.edges:
+            if edge.source in self.nodes and edge.target in self.nodes:
+                key = (edge.source, edge.target)
+                if key not in seen_edges:
+                    seen_edges.add(key)
+                    adjacency[edge.source].append(edge.target)
+                    indegree[edge.target] += 1
+
+        # Fallback: include any dependency not represented as an explicit edge
+        for nid, node in self.nodes.items():
+            for dep in node.dependencies:
+                if dep in self.nodes and (dep, nid) not in seen_edges:
+                    seen_edges.add((dep, nid))
+                    adjacency[dep].append(nid)
+                    indegree[nid] += 1
+
+        layers: list[list[str]] = []
+        current = [nid for nid, deg in indegree.items() if deg == 0]
+        visited: set[str] = set()
+
+        while current:
+            layers.append(list(current))
+            visited.update(current)
+            next_layer: list[str] = []
+            for nid in current:
+                for nxt in adjacency[nid]:
+                    indegree[nxt] -= 1
+                    if indegree[nxt] == 0 and nxt not in visited:
+                        next_layer.append(nxt)
+            current = next_layer
+
+        remaining = [nid for nid in self.nodes if nid not in visited]
+        if remaining:
+            layers.append(remaining)
+        return layers
+
     def _unique_node_id(self, base: str) -> str:
-        """Generate a unique node_id not currently present in `self.nodes`."""
         if base not in self.nodes:
             return base
         idx = 2
@@ -215,54 +164,171 @@ class DynamicDAG:
             idx += 1
         return f"{base}_{idx}"
 
+    def shard_node(
+        self,
+        base_name: str,
+        tasks: list[str],
+        role: str = "Shard Worker",
+        operator: OperatorType = OperatorType.EXECUTE,
+        model_tier: str = ModelTier.BALANCED.value,
+        model: str | None = None,
+        adapter: str = "host",
+        workspace_mode: WorkspaceMode = WorkspaceMode.WORKTREE,
+        dependencies: list[str] | None = None,
+        downstream_node_id: str | None = None,
+        tools: list[str] | None = None,
+        consensus_group: str | None = None,
+    ) -> list[DAGNode]:
+        """Dynamically spawn `<base_name>-1`..`<base_name>-k` parallel shard nodes."""
+        if not tasks:
+            raise ValueError("Cannot shard with an empty task list")
+        deps = list(dependencies or [])
+        for dep_id in deps:
+            if dep_id not in self.nodes:
+                raise ValueError(f"Dependency node '{dep_id}' does not exist in DAG")
+        if downstream_node_id is not None and downstream_node_id not in self.nodes:
+            raise ValueError(f"Downstream node '{downstream_node_id}' does not exist in DAG")
+
+        created: list[DAGNode] = []
+        for idx, task_goal in enumerate(tasks, start=1):
+            nid = self._unique_node_id(f"{base_name}-{idx}")
+            node = DAGNode(
+                node_id=nid,
+                goal=task_goal,
+                operator=operator,
+                model_tier=model_tier,
+                model=model,
+                adapter=adapter,
+                workspace_mode=workspace_mode,
+                tools=list(tools or ["blackboard", "workspace"]),
+                lease_keys=[f"artifact:{nid}"],
+                dependencies=list(deps),
+                metadata={
+                    "agent_name": nid,
+                    "role": role,
+                    "shard_group": base_name,
+                    "shard_index": idx,
+                    "shard_total": len(tasks),
+                    "lease_key": f"artifact:{nid}",
+                    "subtask_title": task_goal[:72],
+                    **({"consensus_group": consensus_group} if consensus_group else {}),
+                },
+            )
+            self.add_node(node)
+            for dep_id in deps:
+                self.add_edge(dep_id, nid)
+            if downstream_node_id is not None:
+                self.add_edge(nid, downstream_node_id)
+            created.append(node)
+        return created
+
     def split_node(
         self,
         failed_node_id: str,
         diagnose_goal: str,
         patch_goal: str,
         retest_goal: str,
+        error_context: str = "",
+        preserve_workspace: bool = True,
     ) -> tuple[DAGNode, DAGNode, DAGNode]:
-        """Insert a Diagnose -> Patch -> Retest recovery subgraph and rewire downstream dependents."""
+        """Insert a Diagnose -> Patch -> Retest recovery subgraph for ANY failed node."""
         if failed_node_id not in self.nodes:
             raise ValueError(f"Node '{failed_node_id}' does not exist in DAG")
 
         failed_node = self.nodes[failed_node_id]
+        if failed_node.retry_count >= failed_node.max_retries:
+            raise ValueError(
+                f"Retry budget exhausted for '{failed_node_id}' "
+                f"({failed_node.retry_count}/{failed_node.max_retries})"
+            )
+
         failed_node.status = NodeStatus.FAILED
+        if error_context and not failed_node.error:
+            failed_node.error = error_context
 
         upstream_deps = [dep for dep in failed_node.dependencies if dep in self.nodes]
         diag_id = self._unique_node_id(f"{failed_node_id}__diagnose")
         patch_id = self._unique_node_id(f"{failed_node_id}__patch")
         retest_id = self._unique_node_id(f"{failed_node_id}__retest")
 
+        ws_mode = failed_node.workspace_mode if preserve_workspace else WorkspaceMode.INHERIT
+        next_retry = failed_node.retry_count + 1
+        shared_meta = {
+            "recovered_from": failed_node_id,
+            "error_context": error_context or (failed_node.error or ""),
+            "retry_attempt": next_retry,
+        }
+
         diagnose_node = DAGNode(
             node_id=diag_id,
             goal=diagnose_goal,
             operator=OperatorType.DIAGNOSE,
-            model_tier="hydrogen",
+            model_tier=ModelTier.BALANCED.value,
+            model=failed_node.model,
+            adapter=failed_node.metadata.get("diagnose_adapter", failed_node.adapter),
+            workspace_mode=ws_mode,
             tools=list(failed_node.tools),
+            lease_keys=[f"artifact:{diag_id}"],
             status=NodeStatus.PENDING,
             dependencies=list(upstream_deps),
-            metadata={"recovered_from": failed_node_id, "stage": "diagnose"},
+            retry_count=next_retry,
+            max_retries=failed_node.max_retries,
+            metadata={
+                **shared_meta,
+                "stage": "diagnose",
+                "agent_name": diag_id,
+                "role": "Root-Cause Diagnostician",
+                "lease_key": f"artifact:{diag_id}",
+                "subtask_title": f"Diagnose: {failed_node_id}",
+            },
         )
         patch_node = DAGNode(
             node_id=patch_id,
             goal=patch_goal,
             operator=OperatorType.PATCH,
-            model_tier="hydrogen",
+            model_tier=ModelTier.BALANCED.value,
+            model=failed_node.model,
+            adapter=failed_node.metadata.get("patch_adapter", failed_node.adapter),
+            workspace_mode=ws_mode,
             tools=list(failed_node.tools),
+            lease_keys=[f"artifact:{patch_id}"],
             status=NodeStatus.PENDING,
             dependencies=[diag_id],
-            metadata={"recovered_from": failed_node_id, "stage": "patch"},
+            retry_count=next_retry,
+            max_retries=failed_node.max_retries,
+            metadata={
+                **shared_meta,
+                "stage": "patch",
+                "agent_name": patch_id,
+                "role": "Targeted Patcher",
+                "lease_key": f"artifact:{patch_id}",
+                "subtask_title": f"Patch: {failed_node_id}",
+            },
         )
         retest_node = DAGNode(
             node_id=retest_id,
             goal=retest_goal,
             operator=OperatorType.VERIFY,
             model_tier=failed_node.model_tier,
+            model=failed_node.model,
+            adapter=failed_node.adapter,
+            workspace_mode=ws_mode,
+            command=failed_node.command,
             tools=list(failed_node.tools),
+            lease_keys=[f"artifact:{retest_id}"],
             status=NodeStatus.PENDING,
             dependencies=[patch_id],
-            metadata={"recovered_from": failed_node_id, "stage": "retest"},
+            retry_count=next_retry,
+            max_retries=failed_node.max_retries,
+            metadata={
+                **shared_meta,
+                "stage": "retest",
+                "retest_attempted": True,
+                "agent_name": retest_id,
+                "role": "Retest Verifier",
+                "lease_key": f"artifact:{retest_id}",
+                "subtask_title": f"Retest: {failed_node_id}",
+            },
         )
 
         self.add_node(diagnose_node)
@@ -274,29 +340,34 @@ class DynamicDAG:
         self.add_edge(diag_id, patch_id)
         self.add_edge(patch_id, retest_id)
 
-        # Rewire downstream dependents of `failed_node_id` to depend on `retest_id` instead.
+        # Rewire downstream dependents of failed_node_id to depend on retest_id.
+        recovery_ids = {failed_node_id, diag_id, patch_id, retest_id}
         for node in self.nodes.values():
-            if node.node_id in (failed_node_id, diag_id, patch_id, retest_id):
+            if node.node_id in recovery_ids:
                 continue
             if failed_node_id in node.dependencies:
-                node.dependencies = [
-                    retest_id if dep == failed_node_id else dep
-                    for dep in node.dependencies
-                ]
+                new_deps: list[str] = []
+                for dep in node.dependencies:
+                    mapped = retest_id if dep == failed_node_id else dep
+                    if mapped not in new_deps:
+                        new_deps.append(mapped)
+                node.dependencies = new_deps
 
         for edge in self.edges:
-            if edge.source == failed_node_id:
+            if edge.source == failed_node_id and edge.target not in recovery_ids:
                 edge.source = retest_id
 
         return diagnose_node, patch_node, retest_node
 
     def prune_branch(self, node_id: str) -> list[str]:
-        """Mark `node_id` and any downstream nodes whose dependencies are all PRUNED as PRUNED."""
+        """Mark PENDING `node_id` and dependent PENDING nodes whose deps are all PRUNED."""
         if node_id not in self.nodes:
             raise ValueError(f"Node '{node_id}' does not exist in DAG")
 
         pruned: list[str] = []
         target = self.nodes[node_id]
+        if target.status == NodeStatus.RUNNING:
+            return pruned
         if target.status != NodeStatus.PRUNED:
             target.status = NodeStatus.PRUNED
             pruned.append(node_id)
@@ -305,7 +376,7 @@ class DynamicDAG:
         while queue:
             current = queue.popleft()
             for node in self.nodes.values():
-                if node.status == NodeStatus.PRUNED:
+                if node.status in (NodeStatus.PRUNED, NodeStatus.RUNNING, NodeStatus.DONE):
                     continue
                 if current not in node.dependencies:
                     continue
@@ -320,7 +391,7 @@ class DynamicDAG:
         return pruned
 
     def short_circuit(self, winner_node_id: str) -> list[str]:
-        """Prune remaining PENDING sibling branches that share the same dependencies as `winner_node_id`."""
+        """Prune remaining PENDING sibling branches sharing the same dependencies as `winner_node_id`."""
         if winner_node_id not in self.nodes:
             raise ValueError(f"Node '{winner_node_id}' does not exist in DAG")
 
@@ -341,8 +412,22 @@ class DynamicDAG:
         return pruned
 
     def to_dict(self) -> dict[str, Any]:
-        """Serialize the full DAG for Live Board JSON rendering."""
+        """Serialize the full DAG including deterministic topological layers."""
         return {
             "nodes": [node.to_dict() for node in self.nodes.values()],
             "edges": [edge.to_dict() for edge in self.edges],
+            "layers": self.topological_layers(),
         }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> DynamicDAG:
+        """Reconstruct a DynamicDAG from a serialized dictionary."""
+        dag = cls()
+        raw_nodes = data.get("nodes", [])
+        node_iter = raw_nodes.values() if isinstance(raw_nodes, dict) else raw_nodes
+        for nd in node_iter:
+            node = DAGNode.from_dict(nd)
+            dag.nodes[node.node_id] = node
+        for ed in data.get("edges", []):
+            dag.edges.append(DAGEdge.from_dict(ed))
+        return dag
