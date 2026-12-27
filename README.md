@@ -12,11 +12,17 @@ Instead of letting multi-agent loops collapse into $O(N^2)$ group-chat broadcast
 
 ---
 
-## Live Mission Control Screenshot
+## Live Mission Control Screenshots
 
+### 1. Multi-Team 8-Layer Swarm & CIB Handoff Inspector
 ![FluxDAG v2.0 Live Mission Control showing an 8-layer multi-team Codex swarm coordinating miniq with arched skip-edges and CIB Inspector Drawer](docs/assets/fluxdag_v2_mission_control.jpg)
 
 *A real 8-layer multi-team Codex swarm (`miniq` fault-tolerant distributed task queue: `proto_v1` → 3 reviewers → `proto_v2` → `store` → `broker` → `worker` → `cli` → `chaos`) running live via Streamable HTTP MCP. **Solid green arrows** show delivered CIB handoffs with midpoint token pills (`32t`, `42t`, `39t`, `37t`), arched skip-edges keep intermediate cards clear, dashed amber arcs trace `@mention` board coordination, and the **Slide-Over Inspector Drawer** displays exactly what `cli` received from previous agents, its confidence bar, files changed (`client.py`), and what it passed to `chaos`.*
+
+### 2. Live TDAG Failure Recovery (`Diagnose → Patch → Retest`)
+![FluxDAG v2.0 live TDAG failure recovery splitting chaos into chaos__diagnose, chaos__patch, and pulsing chaos__retest](docs/assets/fluxdag_v2_tdag_recovery.jpg)
+
+*When `chaos` fails, FluxDAG dynamically rewrites the DAG into `chaos__diagnose` → `chaos__patch` → `chaos__retest` with **violet dashed recovery edges**. The active **`chaos__retest`** node pulses with an animated **dashed cyan arrow + moving light packet** (`39t`) and live elapsed timer in the floating **Now Working** bar, while the Inspector Drawer captures the exact failure trace and diagnosis passed downstream.*
 
 ---
 
